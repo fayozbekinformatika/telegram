@@ -18,7 +18,7 @@ export const currentUserDefault: User = {
 export const initialFolders: ChatFolder[] = [
   { id: 'all', name: 'All', icon: '💬' },
   { id: 'personal', name: 'Private', icon: '👤', chatTypes: ['private', 'secret'] },
-  { id: 'work', name: 'Groups', icon: '👥', chatTypes: ['group', 'channel'] },
+  { id: 'work', name: 'Groups', icon: '👥', chatTypes: ['group'] },
 ];
 
 export const initialStories: Story[] = [
@@ -66,24 +66,12 @@ export const initialStories: Story[] = [
 export const initialChats: Chat[] = [
   {
     id: 'chat_saved', name: 'Saved Messages', type: 'private', avatar: 'https://ui-avatars.com/api/?name=SM&background=3b82f6&color=fff&font-size=0.4', unreadCount: 0, isPinned: true, description: 'Your cloud storage for notes, links, and forwarded messages.', folderIds: ['all', 'personal'], lastMessage: { id: 'm1', chatId: 'chat_saved', senderId: 'user_me', senderName: 'Me', text: 'Welcome to your Saved Messages cloud storage!', timestamp: '12:00', dateStr: 'Today', isOutgoing: true, isRead: false, isDelivered: true }
-  },
-  {
-    id: 'chat_telegram', name: 'Telegram', type: 'channel', avatar: 'https://telegram.org/img/t_logo.png', unreadCount: 0, isVerified: true, membersCount: 84500000, memberIds: [], folderIds: ['all', 'channels'], lastMessage: { id: 'm1', chatId: 'chat_telegram', senderId: 'system', senderName: 'Telegram', text: 'Welcome to Telegram Web!', timestamp: '10:00', dateStr: 'Today', isOutgoing: false, isRead: true, isDelivered: true }
-  },
-  {
-    id: 'chat_tg_tips', name: 'Telegram Tips', type: 'channel', avatar: 'https://ui-avatars.com/api/?name=TT&background=000&color=fff&font-size=0.4', unreadCount: 0, isVerified: true, membersCount: 8450000, memberIds: [], folderIds: ['all', 'channels'], lastMessage: { id: 'm1', chatId: 'chat_tg_tips', senderId: 'system', senderName: 'Telegram Tips', text: '📱 Telegram Tips & Features guide.', timestamp: '10:05', dateStr: 'Today', isOutgoing: false, isRead: true, isDelivered: true }
   }
 ];
 
 export const initialMessages: Record<string, Message[]> = {
   chat_saved: [
     { id: 'm1', chatId: 'chat_saved', senderId: 'user_me', senderName: 'Me', text: 'Welcome to your Saved Messages cloud storage!', timestamp: '12:00', dateStr: 'Today', isOutgoing: true, isRead: false, isDelivered: true },
-  ],
-  chat_telegram: [
-    { id: 'm1', chatId: 'chat_telegram', senderId: 'system', senderName: 'Telegram', text: 'Welcome to Telegram Web!', timestamp: '10:00', dateStr: 'Today', isOutgoing: false, isRead: true, isDelivered: true },
-  ],
-  chat_tg_tips: [
-    { id: 'm1', chatId: 'chat_tg_tips', senderId: 'system', senderName: 'Telegram Tips', text: '📱 Telegram Tips & Features guide.', timestamp: '10:05', dateStr: 'Today', isOutgoing: false, isRead: true, isDelivered: true },
   ],
 };
 

@@ -3,6 +3,7 @@ import { Search, Users, X } from 'lucide-react';
 import { useTelegram } from '../../context/TelegramContext';
 import { useAuth } from '../../context/AuthContext';
 import { User } from '../../types/telegram';
+import { useNow, isUserOnline } from '../../lib/time';
 
 interface ContactsModalProps {
   isOpen: boolean;
@@ -11,6 +12,7 @@ interface ContactsModalProps {
 }
 
 export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, onOpenNewGroup }) => {
+  const now = useNow(1000);
   const { theme, chats, setActiveChatId, globalUsers, startChatWithUser } = useTelegram();
   const { user: currentUser } = useAuth();
   const [search, setSearch] = useState('');
@@ -189,17 +191,27 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
                   handleClose();
                 }}
               >
-                {contact.avatar ? (
-                  <img
-                    src={contact.avatar}
-                    alt={contact.name}
-                    className="w-9 h-9 rounded-full object-cover shrink-0"
-                  />
-                ) : (
-                  <div className="w-9 h-9 rounded-full bg-[#c82348]/80 text-white flex items-center justify-center font-semibold text-[13px] shrink-0">
-                    {contact.name.charAt(0).toUpperCase()}
-                  </div>
-                )}
+                <div className="relative shrink-0">
+                  {contact.avatar ? (
+                    <img
+                      src={contact.avatar}
+                      alt={contact.name}
+                      className="w-9 h-9 rounded-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-9 h-9 rounded-full bg-[#c82348]/80 text-white flex items-center justify-center font-semibold text-[13px]">
+                      {contact.name.charAt(0).toUpperCase()}
+                    </div>
+                  )}
+                  {isUserOnline(contact.targetUser, currentUser?.id, now) && (
+                    <span
+                      title="online"
+                      className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#4ade80] ring-2 ${
+                        isLight ? 'ring-white' : 'ring-[#191819]'
+                      }`}
+                    />
+                  )}
+                </div>
                 <span className={`font-medium text-[13.5px] truncate ${isLight ? 'text-slate-800' : 'text-white'}`}>
                   {contact.name}
                 </span>

@@ -7,7 +7,7 @@ import { Chat, ChatType, User } from '../../types/telegram';
 
 interface NewChatModalProps {
   isOpen: boolean;
-  type: 'group' | 'channel' | 'secret' | null;
+  type: 'group' | 'secret' | null;
   onClose: () => void;
   onCreatedChat?: (chat: Chat) => void;
 }
@@ -92,15 +92,13 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ isOpen, type, onClos
     }
 
     resetAndClose();
-    if (type === 'channel') {
+    if (type === 'group') {
       onCreatedChat?.(created);
     }
   };
 
-  const title =
-    type === 'group' ? 'New group' : type === 'channel' ? 'New channel' : 'New secret chat';
-  const nameLabel =
-    type === 'group' ? 'Group name' : type === 'channel' ? 'Channel name' : 'Contact name';
+  const title = type === 'group' ? 'New group' : 'New secret chat';
+  const nameLabel = type === 'group' ? 'Group name' : 'Contact name';
   const canCreate = Boolean(name.trim());
 
   return (
@@ -150,26 +148,6 @@ export const NewChatModal: React.FC<NewChatModalProps> = ({ isOpen, type, onClos
             }`}
           />
         </div>
-
-        {/* Optional Description for Channel */}
-        {type === 'channel' && (
-          <div className="mb-3">
-            <label className={`block text-[12px] mb-1.5 ${isLight ? 'text-slate-500' : 'text-[#9c9b9d]'}`}>
-              Description (optional)
-            </label>
-            <input
-              type="text"
-              placeholder="What is this channel about?"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className={`w-full px-3.5 py-2 rounded-xl text-[14px] outline-none border transition-colors ${
-                isLight
-                  ? 'bg-slate-50 text-slate-800 border-slate-200 focus:border-blue-500 placeholder:text-slate-400'
-                  : 'bg-[#252425] text-white border-transparent focus:border-[#c82348] placeholder:text-[#7c7b7d]'
-              }`}
-            />
-          </div>
-        )}
 
         {/* Member Search + Picker for New Group */}
         {type === 'group' && (

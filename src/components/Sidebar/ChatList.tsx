@@ -1,8 +1,9 @@
 import React from 'react';
-import { Search, Pin, PinOff, CheckCheck, Lock, Bot, Radio, Users, Check, Sparkles, Bell, BellOff, Bookmark, VolumeX } from 'lucide-react';
+import { Search, Pin, PinOff, CheckCheck, Lock, Bot, Users, Check, Bell, BellOff, Bookmark, VolumeX } from 'lucide-react';
 import { useTelegram } from '../../context/TelegramContext';
 import { useAuth } from '../../context/AuthContext';
 import { Chat, User } from '../../types/telegram';
+import { useNow, isUserOnline } from '../../lib/time';
 
 interface ChatListProps {
   scrollRef?: React.RefObject<HTMLDivElement | null>;
@@ -10,6 +11,7 @@ interface ChatListProps {
 }
 
 export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange }) => {
+  const now = useNow(1000);
   const { user: currentUser } = useAuth();
   const { chats, messages, activeChatId, setActiveChatId, searchQuery, activeFolderId, folders, theme, globalUsers, startChatWithUser, joinChat, setSearchQuery, updateChat, markChatAsRead, toggleMute } =
     useTelegram();
@@ -29,6 +31,7 @@ export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange
   const myIds = React.useMemo(() => [currentUser?.id, 'user_me'].filter(Boolean) as string[], [currentUser]);
 
   const filteredChats = chats.filter((chat) => {
+    if (chat.type === 'channel') return false;
     if (chat.type === 'private' || chat.type === 'secret') {
       if (chat.id === 'chat_saved') return !chat.isArchived && (activeFolderId === 'all' || activeFolderId === 'personal');
       const hasMyId =
@@ -45,7 +48,7 @@ export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange
           return false;
         }
       }
-    } else if (chat.type === 'group' || chat.type === 'channel') {
+    } else if (chat.type === 'group') {
       if (chat.memberIds && chat.memberIds.length > 0 && !myIds.some(id => chat.memberIds?.includes(id))) {
         return false;
       }
@@ -91,7 +94,6 @@ export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange
 
   const getChatIcon = (chat: Chat) => {
     if (chat.type === 'bot') return <Bot className="w-3.5 h-3.5 text-blue-500 inline ml-1" />;
-    if (chat.type === 'channel') return <Radio className="w-3.5 h-3.5 text-blue-500 inline ml-1" />;
     if (chat.type === 'group') return <Users className="w-3.5 h-3.5 text-emerald-500 inline ml-1" />;
     if (chat.type === 'secret') return <Lock className="w-3.5 h-3.5 text-emerald-500 inline ml-1" />;
     return null;
@@ -115,7 +117,7 @@ export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange
   const searchGlobalGroups = React.useMemo(() => {
     if (!searchQuery.trim()) return [];
     return chats.filter(chat => {
-      if (chat.type !== 'group' && chat.type !== 'channel') return false;
+      if (chat.type !== 'group') return false;
       if (chat.memberIds && myIds.some(id => chat.memberIds?.includes(id))) return false;
       const term = searchQuery.toLowerCase();
       return chat.name.toLowerCase().includes(term) || chat.username?.toLowerCase().includes(term);
@@ -171,7 +173,7 @@ export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange
         >
           <Search className="w-10 h-10 mb-2 stroke-1 opacity-50" />
           <p className="text-sm font-medium">No chats found</p>
-          <p className="text-xs opacity-75 mt-1">Try searching for contacts, channels or bots</p>
+          <p className="text-xs opacity-75 mt-1">Try searching for contacts or groups</p>
         </div>
       ) : (
         <>
@@ -180,8 +182,9 @@ export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange
           const otherUser = getOtherUser(chat.id);
           const displayAvatar = chat.type === 'private' ? (otherUser?.avatar || chat.avatar) : chat.avatar;
           const displayName = chat.type === 'private' ? (otherUser?.name || chat.name) : chat.name;
-          const isGroupOrChannel = chat.type === 'group' || chat.type === 'channel';
-          const showSenderPrefix = isGroupOrChannel && chat.lastMessage && chat.lastMessage.senderId !== 'system' && chat.lastMessage.senderName;
+          const isGroup = chat.type === 'group';
+          const showSenderPrefix = isGroup && chat.lastMessage && chat.lastMessage.senderId !== 'system' && chat.lastMessage.senderName;
+          const isOnline = chat.type === 'private' && chat.id !== 'chat_saved' && isUserOnline(otherUser, currentUser?.id, now);
 
           return (
             <div
@@ -215,6 +218,20 @@ export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange
                     alt={displayName}
                     className={`w-11 h-11 rounded-full object-cover ${
                       isLight ? 'border border-slate-200' : ''
+                    }`}
+                  />
+                )}
+                {isOnline && (
+                  <span
+                    title="online"
+                    className={`absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#4ade80] ring-2 ${
+                      isSelected
+                        ? isLight
+                          ? 'ring-blue-500'
+                          : 'ring-[#c82348]'
+                        : isLight
+                        ? 'ring-white'
+                        : 'ring-[#191819]'
                     }`}
                   />
                 )}
@@ -396,6 +413,14 @@ export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange
               >
                 <div className="relative shrink-0">
                   <img src={user.avatar || 'https://telegram.org/img/t_logo.png'} alt={user.name} className={`w-12 h-12 rounded-full object-cover border ${isLight ? 'border-slate-200' : 'border-gray-700/50'}`} />
+                  {isUserOnline(user, currentUser?.id, now) && (
+                    <span
+                      title="online"
+                      className={`absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#4ade80] ring-2 ${
+                        isLight ? 'ring-white' : 'ring-[#191819]'
+                      }`}
+                    />
+                  )}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1 mb-1">

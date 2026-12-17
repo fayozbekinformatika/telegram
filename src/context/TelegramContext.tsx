@@ -16,6 +16,7 @@ interface TelegramContextType {
   addReaction: (chatId: string, messageId: string, emoji: string) => void;
   votePoll: (chatId: string, messageId: string, optionId: string) => void;
   deleteMessage: (chatId: string, messageId: string, forEveryone?: boolean) => void;
+  editMessage: (chatId: string, messageId: string, newText: string) => void;
   pinMessage: (chatId: string, messageId: string) => void;
   markChatAsRead: (chatId: string) => void;
   createNewChat: (name: string, type: ChatType, username?: string, description?: string, avatar?: string) => Chat;
@@ -34,7 +35,7 @@ interface TelegramContextType {
   searchInChatMode: boolean;
   setSearchInChatMode: (val: boolean) => void;
   stories: Story[];
-  addStory: (mediaUrl: string, caption?: string) => void;
+  addStory: (mediaUrl: string, caption?: string, mediaType?: 'image' | 'video') => void;
   activeStoryIndex: number | null;
   setActiveStoryIndex: (index: number | null) => void;
   theme: ThemeMode;
@@ -63,7 +64,9 @@ const REMOVED_CHAT_IDS = new Set([
   "chat_satashkent_bot",
   "chat_feruzam",
   "chat_izzatulloh",
-  "chat_kallmeryan"
+  "chat_kallmeryan",
+  "chat_telegram",
+  "chat_tg_tips"
 ]);
 
 const TelegramContext = createContext<TelegramContextType | undefined>(undefined);
@@ -74,9 +77,9 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [chats, setChats] = useState<Chat[]>(() => {
     const saved = localStorage.getItem('tg_chats');
     const rawChats: Chat[] = saved ? JSON.parse(saved) : initialChats;
-    const filteredChats = rawChats.filter(c => !REMOVED_CHAT_IDS.has(c.id));
+    const filteredChats = rawChats.filter(c => !REMOVED_CHAT_IDS.has(c.id) && c.type !== 'channel');
     return filteredChats.map(c => {
-      if ((c.type === 'group' || c.type === 'channel') && !c.memberIds) {
+      if (c.type === 'group' && !c.memberIds) {
         return { ...c, memberIds: [] };
       }
       return c;
@@ -118,7 +121,7 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       icon: '📁',
       ...(chatIds && chatIds.length > 0
         ? { chatIds }
-        : { chatTypes: chatTypes.length > 0 ? chatTypes : ['private', 'group', 'channel'] }),
+        : { chatTypes: chatTypes.length > 0 ? chatTypes : ['private', 'group'] }),
     };
     setCustomFolders(prev => {
       const next = [...prev, newFolder];
@@ -195,8 +198,8 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (docSnap.exists()) {
            const data = docSnap.data().chats as Chat[];
            if (Array.isArray(data)) {
-             const normalized = data.filter(c => !REMOVED_CHAT_IDS.has(c.id) && c.id !== 'chat_saved').map(c => {
-               if (c.type === 'group' || c.type === 'channel') {
+             const normalized = data.filter(c => !REMOVED_CHAT_IDS.has(c.id) && c.id !== 'chat_saved' && c.type !== 'channel').map(c => {
+               if (c.type === 'group') {
                  if (!c.memberIds || !Array.isArray(c.memberIds)) {
                    return { ...c, memberIds: [] };
                  }
@@ -606,6 +609,31 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const editMessage = (chatId: string, messageId: string, newText: string) => {
+    const trimmed = newText.trim();
+    if (!trimmed) return;
+    const currentUserId = user?.id || 'user_me';
+    const myIds = [currentUserId, 'user_me'];
+    setMessages(prev => {
+      const chatMsgs = prev[chatId] || [];
+      let updatedLast: Message | undefined;
+      const nextMsgs = chatMsgs.map((m, idx) => {
+        if (m.id === messageId && myIds.includes(m.senderId)) {
+          const updated = { ...m, text: trimmed, isEdited: true };
+          if (idx === chatMsgs.length - 1) updatedLast = updated;
+          return updated;
+        }
+        return m;
+      });
+      if (updatedLast) {
+        setChats(prevChats =>
+          prevChats.map(c => (c.id === chatId ? { ...c, lastMessage: updatedLast } : c))
+        );
+      }
+      return { ...prev, [chatId]: nextMsgs };
+    });
+  };
+
   const pinMessage = (chatId: string, messageId: string) => {
     setMessages(prev => ({ ...prev, [chatId]: (prev[chatId] || []).map(m => m.id === messageId ? { ...m, isPinned: !m.isPinned } : m) }));
   };
@@ -891,11 +919,11 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setChats(prev => prev.map(c => c.id === chatId ? { ...c, ...updates } : c));
   };
 
-  const addStory = (mediaUrl: string, caption?: string) => {
+  const addStory = (mediaUrl: string, caption?: string, mediaType: 'image' | 'video' = 'image') => {
     setStories(prev => [{
       id: `story_${Date.now()}`, userId: user?.id || 'user_me', userName: user?.name || 'You',
       userAvatar: user?.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
-      mediaUrl, mediaType: 'image', caption, timestamp: 'Just now', isUnread: false, likesCount: 0, viewsCount: 1
+      mediaUrl, mediaType, caption, timestamp: 'Just now', isUnread: false, likesCount: 0, viewsCount: 1
     }, ...prev]);
   };
 
@@ -920,7 +948,7 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   return (
     <TelegramContext.Provider value={{
-      chats, activeChatId, setActiveChatId, messages, sendMessage, addReaction, votePoll, deleteMessage, pinMessage, markChatAsRead, createNewChat, updateChat, clearHistory, leaveChat, joinChat, toggleMute,
+      chats, activeChatId, setActiveChatId, messages, sendMessage, addReaction, votePoll, deleteMessage, editMessage, pinMessage, markChatAsRead, createNewChat, updateChat, clearHistory, leaveChat, joinChat, toggleMute,
       folders, activeFolderId, setActiveFolderId, createFolder, deleteFolder, searchQuery, setSearchQuery, searchInChatMode, setSearchInChatMode,
       stories, addStory, activeStoryIndex, setActiveStoryIndex, theme, setTheme, themeColor, setThemeColor, autoNightMode, setAutoNightMode, chatWallpaper, setChatWallpaper, fontSize, setFontSize,
       activeCall, startCall, endCall, rewriteMessageWithAI, globalUsers, startChatWithUser, sendInviteToUsers

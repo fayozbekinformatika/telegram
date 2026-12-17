@@ -18,7 +18,7 @@ import { useToast } from '../../context/ToastContext';
 interface SideMenuDrawerProps {
   isOpen: boolean;
   onClose: () => void;
-  onOpenNewChat: (type: 'group' | 'channel' | 'secret') => void;
+  onOpenNewChat: (type: 'group' | 'secret') => void;
   onOpenSettings: () => void;
   onOpenPasscode: () => void;
   onOpenContacts: () => void;

@@ -22,6 +22,8 @@ interface MessageInputProps {
   chatId: string;
   replyToMessage: Message | null;
   onCancelReply: () => void;
+  editingMessage?: Message | null;
+  onCancelEdit?: () => void;
   onOpenCreatePoll: () => void;
 }
 
@@ -29,9 +31,11 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   chatId,
   replyToMessage,
   onCancelReply,
+  editingMessage,
+  onCancelEdit,
   onOpenCreatePoll,
 }) => {
-  const { sendMessage, rewriteMessageWithAI, theme } = useTelegram();
+  const { sendMessage, editMessage, rewriteMessageWithAI, theme } = useTelegram();
   const [text, setText] = useState('');
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
@@ -105,8 +109,20 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isLight = theme === 'light';
 
+  useEffect(() => {
+    if (editingMessage) {
+      setText(editingMessage.text || '');
+    }
+  }, [editingMessage]);
+
   const handleSend = () => {
     if (!text.trim()) return;
+    if (editingMessage) {
+      editMessage(chatId, editingMessage.id, text.trim());
+      setText('');
+      onCancelEdit?.();
+      return;
+    }
     sendMessage(chatId, text.trim(), undefined, undefined, undefined, replyToMessage?.id);
     setText('');
     onCancelReply();
@@ -305,8 +321,39 @@ export const MessageInput: React.FC<MessageInputProps> = ({
         className="hidden"
       />
 
+      {/* Edit Message Bar */}
+      {editingMessage && (
+        <div
+          className={`flex items-center justify-between px-3.5 py-2 rounded-2xl mb-2 border shadow-md ${
+            isLight
+              ? 'bg-white border-slate-200'
+              : 'bg-[#232223] border-white/[0.06]'
+          }`}
+        >
+          <div className="text-xs min-w-0">
+            <span
+              className={`font-semibold block ${isLight ? 'text-blue-600' : 'text-[#ff6b8b]'}`}
+            >
+              Edit message
+            </span>
+            <span className={`truncate block ${isLight ? 'text-slate-600' : 'text-gray-300'}`}>
+              {editingMessage.text}
+            </span>
+          </div>
+          <button
+            onClick={() => {
+              setText('');
+              onCancelEdit?.();
+            }}
+            className={`p-1 ${isLight ? 'text-slate-400 hover:text-slate-700' : 'text-[#8e8d8f] hover:text-white'}`}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Reply-To Preview Bar */}
-      {replyToMessage && (
+      {replyToMessage && !editingMessage && (
         <div
           className={`flex items-center justify-between px-3.5 py-2 rounded-2xl mb-2 border shadow-md ${
             isLight

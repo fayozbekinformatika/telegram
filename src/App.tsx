@@ -58,7 +58,7 @@ const TelegramMainApp: React.FC = () => {
   const [isCreateStoryOpen, setIsCreateStoryOpen] = useState(false);
   const [isCreatePollOpen, setIsCreatePollOpen] = useState(false);
   const [isMiniAppOpen, setIsMiniAppOpen] = useState(false);
-  const [newChatType, setNewChatType] = useState<'group' | 'channel' | 'secret' | null>(null);
+  const [newChatType, setNewChatType] = useState<'group' | 'secret' | null>(null);
   const [addMembersTargetChat, setAddMembersTargetChat] = useState<Chat | null>(null);
   const [notifBannerDismissed, setNotifBannerDismissed] = useState<boolean>(() => {
     return localStorage.getItem('tg_notif_banner_dismissed') === '1';
@@ -563,7 +563,7 @@ const TelegramMainApp: React.FC = () => {
       />
       <CallsModal isOpen={isCallsModalOpen} onClose={() => setIsCallsModalOpen(false)} />
 
-      {/* New Chat / Group / Channel Modal */}
+      {/* New Group / Secret Chat Modal */}
       <NewChatModal
         isOpen={!!newChatType}
         type={newChatType}

@@ -10,6 +10,7 @@ export const StoryViewerModal: React.FC = () => {
   const [comment, setComment] = useState('');
   const [progress, setProgress] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [replySent, setReplySent] = useState(false);
 
   const activeStoryIndexRef = useRef(activeStoryIndex);
   activeStoryIndexRef.current = activeStoryIndex;
@@ -139,11 +140,21 @@ export const StoryViewerModal: React.FC = () => {
           onTouchStart={() => setIsPaused(true)}
           onTouchEnd={() => setIsPaused(false)}
         >
-          <img
-            src={currentStory.mediaUrl}
-            alt="Story"
-            className="w-full h-full object-cover pointer-events-none"
-          />
+          {currentStory.mediaType === 'video' ? (
+            <video
+              src={currentStory.mediaUrl}
+              autoPlay
+              loop
+              playsInline
+              className="w-full h-full object-contain pointer-events-none"
+            />
+          ) : (
+            <img
+              src={currentStory.mediaUrl}
+              alt="Story"
+              className="w-full h-full object-cover pointer-events-none"
+            />
+          )}
 
           {/* Left / Right Nav Click Hotspots */}
           <button
@@ -192,10 +203,12 @@ export const StoryViewerModal: React.FC = () => {
               onClick={() => {
                 if (comment.trim()) {
                   setComment('');
-                  alert('Story reply sent!');
+                  setReplySent(true);
+                  setTimeout(() => setReplySent(false), 1800);
                 }
               }}
-              className="p-2.5 bg-sky-500 hover:bg-sky-400 text-white rounded-full"
+              className="p-2.5 bg-[#c82348] hover:bg-[#b31e40] text-white rounded-full transition-colors cursor-pointer"
+              title={replySent ? 'Sent' : 'Send reply'}
             >
               <Send className="w-4 h-4" />
             </button>

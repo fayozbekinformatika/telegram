@@ -14,19 +14,24 @@ import {
   Volume2,
   Maximize2,
   X,
-  Link,
   Forward,
-  AlertCircle,
-  CheckCircle2,
   ChevronDown,
+  ChevronRight,
+  Pencil,
 } from 'lucide-react';
-import { Message } from '../../types/telegram';
+import { Message, User } from '../../types/telegram';
 import { useTelegram } from '../../context/TelegramContext';
 import { useAuth } from '../../context/AuthContext';
 
 interface MessageItemProps {
   message: Message;
   onReplyTo: (msg: Message) => void;
+  onEditMessage?: (msg: Message) => void;
+  onForwardMessage?: (msg: Message) => void;
+  isSelected?: boolean;
+  selectionMode?: boolean;
+  onToggleSelect?: (messageId: string) => void;
+  seenUser?: User | null;
   isHighlighted?: boolean;
   onScrollToMessage?: (messageId: string) => void;
 }
@@ -34,6 +39,12 @@ interface MessageItemProps {
 export const MessageItem: React.FC<MessageItemProps> = ({
   message,
   onReplyTo,
+  onEditMessage,
+  onForwardMessage,
+  isSelected = false,
+  selectionMode = false,
+  onToggleSelect,
+  seenUser,
   isHighlighted,
   onScrollToMessage,
 }) => {
@@ -47,16 +58,38 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   const [videoProgress, setVideoProgress] = useState(0);
   const [showImageLightbox, setShowImageLightbox] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [showMoreReactions, setShowMoreReactions] = useState(false);
+  const [showSeenDetails, setShowSeenDetails] = useState(false);
 
   useEffect(() => {
-    const handleClick = () => setContextMenu(null);
-    window.addEventListener('click', handleClick);
-    return () => window.removeEventListener('click', handleClick);
+    const closeMenu = () => {
+      setContextMenu(null);
+      setShowMoreReactions(false);
+      setShowSeenDetails(false);
+    };
+    window.addEventListener('click', closeMenu);
+    window.addEventListener('tg-close-msg-menus', closeMenu);
+    return () => {
+      window.removeEventListener('click', closeMenu);
+      window.removeEventListener('tg-close-msg-menus', closeMenu);
+    };
   }, []);
+
+  const openMessageMenu = (clientX: number, clientY: number) => {
+    window.dispatchEvent(new CustomEvent('tg-close-msg-menus'));
+    const pillWidth = 338;
+    const estHeight = 365;
+    const x = Math.min(Math.max(12, clientX - 180), Math.max(12, window.innerWidth - pillWidth - 12));
+    const y = Math.min(Math.max(12, clientY - 40), Math.max(12, window.innerHeight - estHeight - 12));
+    setShowMoreReactions(false);
+    setShowSeenDetails(false);
+    setContextMenu({ x, y });
+  };
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
-    setContextMenu({ x: e.clientX, y: e.clientY });
+    e.stopPropagation();
+    openMessageMenu(e.clientX, e.clientY);
   };
 
   const isOutgoing = message.senderId === user?.id || (message.senderId === 'user_me');
@@ -168,10 +201,22 @@ export const MessageItem: React.FC<MessageItemProps> = ({
     <div
       id={`message-${message.id}`}
       onContextMenu={handleContextMenu}
+      onClick={
+        selectionMode
+          ? (e) => {
+              e.stopPropagation();
+              onToggleSelect?.(message.id);
+            }
+          : undefined
+      }
       className={`flex flex-col my-0.5 px-1 sm:px-2 group relative transition-all duration-300 rounded-2xl ${
         isOutgoing ? 'items-end' : 'items-start'
       } ${
-        isHighlighted
+        isSelected
+          ? isLight
+            ? 'bg-blue-500/15'
+            : 'bg-[#c82348]/20'
+          : isHighlighted
           ? isLight
             ? 'bg-blue-100/80 shadow-md scale-[1.01]'
             : 'bg-blue-900/40 shadow-md scale-[1.01]'
@@ -194,7 +239,14 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           )}
 
           <div
-            className={`group/bubble relative text-[13.5px] break-words ${
+            onClick={(e) => {
+              if (selectionMode) return;
+              const target = e.target as HTMLElement;
+              if (target.closest('a, button')) return;
+              e.stopPropagation();
+              openMessageMenu(e.clientX, e.clientY);
+            }}
+            className={`group/bubble relative text-[13.5px] break-words cursor-pointer ${
               message.mediaType === 'video_note' || message.mediaType === 'image' || message.mediaType === 'sticker'
                 ? 'p-0 bg-transparent border-0 shadow-none'
                 : `px-3 py-1.5 rounded-[18px] ${
@@ -280,7 +332,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           {message.mediaType === 'image' && message.mediaUrl && (
             <div className="my-1 flex flex-col items-end">
               <div
-                onClick={() => setShowImageLightbox(true)}
+                onClick={(e) => { e.stopPropagation(); setShowImageLightbox(true); }}
                 className="relative rounded-2xl overflow-hidden max-h-80 cursor-pointer group shadow-md border border-white/10"
               >
                 <img
@@ -307,7 +359,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           {message.mediaType === 'video_note' && (
             <div className="my-1 flex flex-col items-center group">
               <div
-                onClick={() => setShowVideoModal(true)}
+                onClick={(e) => { e.stopPropagation(); setShowVideoModal(true); }}
                 className="relative w-52 h-52 sm:w-60 sm:h-60 rounded-full overflow-hidden border-2 border-white/90 shadow-2xl cursor-pointer bg-black transition-transform hover:scale-[1.02] active:scale-98 ring-4 ring-black/10"
               >
                 <video
@@ -514,6 +566,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                     <Pin className="w-2.5 h-2.5 rotate-45 text-[#5ea8ff]" />
                   </span>
                 )}
+                {message.isEdited && <span className="opacity-75">edited</span>}
                 <span>{message.timestamp}</span>
                 {isOutgoing && (
                   <span className="inline-flex items-center" title={message.isRead ? 'Read (Oqildi)' : 'Delivered'}>
@@ -671,6 +724,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                   </span>
                 )}
 
+                {message.isEdited && <span className="opacity-75">edited</span>}
                 <span>{message.timestamp}</span>
 
                 {isOutgoing && (
@@ -712,146 +766,224 @@ export const MessageItem: React.FC<MessageItemProps> = ({
       </div>
       </div>
 
-      {/* Context Menu (Right Click) */}
+      {/* Telegram-style Click / Context Menu */}
       {contextMenu && (
         <div
-          className="fixed z-50 flex flex-col items-start animate-in fade-in zoom-in-95 duration-100"
+          className="fixed z-50 flex flex-col items-center animate-in fade-in zoom-in-95 duration-100"
           style={{ top: contextMenu.y, left: contextMenu.x }}
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Quick Reactions Bubble */}
-          <div className={`flex items-center gap-1 p-1 mb-1.5 rounded-full shadow-xl border ${
-            isLight ? 'bg-white border-slate-200' : 'bg-[#1c242f] border-gray-700/50'
-          }`}>
-            {['❤️', '👍', '👎', '🔥', '🥰', '👏', '😁', '🤔'].map((emoji) => (
+          {/* Floating Quick Reactions Pill */}
+          <div
+            className={`flex items-center gap-0.5 px-2 py-1 mb-1.5 rounded-full shadow-2xl border ${
+              isLight ? 'bg-white border-slate-200' : 'bg-[#1a191b] border-white/[0.06]'
+            }`}
+          >
+            {['👍', '👎', '❤️', '🔥', '🎉', '😁', '😢', '🙏'].map((emoji) => (
               <button
                 key={emoji}
+                type="button"
                 onClick={() => {
                   if (activeChatId) addReaction(activeChatId, message.id, emoji);
                   setContextMenu(null);
                 }}
-                className="text-lg hover:scale-125 transition-transform w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-gray-700/50"
+                className={`text-[19px] leading-none hover:scale-120 transition-transform w-8 h-8 flex items-center justify-center rounded-full cursor-pointer ${
+                  isLight ? 'hover:bg-slate-100' : 'hover:bg-white/[0.08]'
+                }`}
               >
                 {emoji}
               </button>
             ))}
-            <div className={`w-[1px] h-5 mx-1 ${isLight ? 'bg-slate-200' : 'bg-gray-700/50'}`} />
-            <button className="w-8 h-8 flex items-center justify-center rounded-full text-gray-400 hover:bg-slate-100 dark:hover:bg-gray-700/50">
-              <ChevronDown className="w-4 h-4" />
+            <button
+              type="button"
+              onClick={() => setShowMoreReactions((prev) => !prev)}
+              className={`w-7 h-7 flex items-center justify-center rounded-full transition-colors cursor-pointer ${
+                isLight ? 'text-slate-500 hover:bg-slate-100' : 'text-[#9e9d9f] hover:text-white hover:bg-white/[0.08]'
+              }`}
+              title="More reactions"
+            >
+              <ChevronDown className={`w-4 h-4 transition-transform ${showMoreReactions ? 'rotate-180' : ''}`} />
             </button>
           </div>
 
-          {/* Main Context Menu */}
-          <div className={`min-w-[220px] shadow-xl rounded-xl border overflow-hidden flex flex-col py-1 ${
-            isLight ? 'bg-white border-slate-200' : 'bg-[#1c242f] border-gray-700/50'
-          }`}>
-            <button
-              onClick={() => { onReplyTo(message); setContextMenu(null); }}
-              className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left ${
-                isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-gray-800 text-gray-200'
+          {showMoreReactions && (
+            <div
+              className={`flex flex-wrap items-center gap-0.5 px-2 py-1.5 mb-1.5 max-w-[320px] rounded-2xl shadow-2xl border ${
+                isLight ? 'bg-white border-slate-200' : 'bg-[#1a191b] border-white/[0.06]'
               }`}
             >
-              <Reply className="w-[18px] h-[18px] opacity-70" />
-              Reply
-            </button>
+              {['🥰', '👏', '🤔', '🤯', '😱', '🤬', '🥳', '🤩', '👌', '💯', '🤣', '💔'].map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  onClick={() => {
+                    if (activeChatId) addReaction(activeChatId, message.id, emoji);
+                    setContextMenu(null);
+                  }}
+                  className={`text-[18px] leading-none hover:scale-120 transition-transform w-7 h-7 flex items-center justify-center rounded-full cursor-pointer ${
+                    isLight ? 'hover:bg-slate-100' : 'hover:bg-white/[0.08]'
+                  }`}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Main Context Menu Card */}
+          <div
+            className={`w-[216px] shadow-2xl rounded-2xl border overflow-hidden flex flex-col py-1.5 ${
+              isLight ? 'bg-white border-slate-200' : 'bg-[#1a191b] border-white/[0.06]'
+            }`}
+          >
             <button
-              onClick={() => { if (activeChatId) pinMessage(activeChatId, message.id); setContextMenu(null); }}
-              className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left ${
-                isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-gray-800 text-gray-200'
+              type="button"
+              onClick={() => {
+                onReplyTo(message);
+                setContextMenu(null);
+              }}
+              className={`mx-1.5 px-2.5 py-1.5 rounded-lg flex items-center gap-3.5 text-[13.5px] font-normal transition-colors text-left cursor-pointer ${
+                isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.07] text-[#ecebed]'
+              }`}
+            >
+              <Reply className="w-4 h-4 opacity-80 shrink-0" />
+              <span>Reply</span>
+            </button>
+
+            {isOutgoing && Boolean(message.text) && !message.mediaType && (
+              <button
+                type="button"
+                onClick={() => {
+                  onEditMessage?.(message);
+                  setContextMenu(null);
+                }}
+                className={`mx-1.5 px-2.5 py-1.5 rounded-lg flex items-center gap-3.5 text-[13.5px] font-normal transition-colors text-left cursor-pointer ${
+                  isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.07] text-[#ecebed]'
+                }`}
+              >
+                <Pencil className="w-4 h-4 opacity-80 shrink-0" />
+                <span>Edit</span>
+              </button>
+            )}
+
+            {Boolean(message.text) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (message.text) handleCopyCode(message.text);
+                  setContextMenu(null);
+                }}
+                className={`mx-1.5 px-2.5 py-1.5 rounded-lg flex items-center gap-3.5 text-[13.5px] font-normal transition-colors text-left cursor-pointer ${
+                  isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.07] text-[#ecebed]'
+                }`}
+              >
+                <Copy className="w-4 h-4 opacity-80 shrink-0" />
+                <span>Copy text</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                if (activeChatId) pinMessage(activeChatId, message.id);
+                setContextMenu(null);
+              }}
+              className={`mx-1.5 px-2.5 py-1.5 rounded-lg flex items-center gap-3.5 text-[13.5px] font-normal transition-colors text-left cursor-pointer ${
+                isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.07] text-[#ecebed]'
               }`}
             >
               {message.isPinned ? (
                 <>
-                  <PinOff className="w-[18px] h-[18px] opacity-70 text-amber-500" />
+                  <PinOff className="w-4 h-4 opacity-80 text-amber-500 shrink-0" />
                   <span>Unpin</span>
                 </>
               ) : (
                 <>
-                  <Pin className="w-[18px] h-[18px] opacity-70" />
+                  <Pin className="w-4 h-4 opacity-80 shrink-0" />
                   <span>Pin</span>
                 </>
               )}
             </button>
+
             <button
-              onClick={() => { if (message.text) handleCopyCode(message.text); setContextMenu(null); }}
-              className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left ${
-                isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-gray-800 text-gray-200'
+              type="button"
+              onClick={() => {
+                onForwardMessage?.(message);
+                setContextMenu(null);
+              }}
+              className={`mx-1.5 px-2.5 py-1.5 rounded-lg flex items-center gap-3.5 text-[13.5px] font-normal transition-colors text-left cursor-pointer ${
+                isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.07] text-[#ecebed]'
               }`}
             >
-              <Copy className="w-[18px] h-[18px] opacity-70" />
-              Copy Text
-            </button>
-            <button
-              onClick={() => { setContextMenu(null); }}
-              className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left ${
-                isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-gray-800 text-gray-200'
-              }`}
-            >
-              <Link className="w-[18px] h-[18px] opacity-70" />
-              Copy Message Link
-            </button>
-            <button
-              onClick={() => { setContextMenu(null); }}
-              className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left ${
-                isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-gray-800 text-gray-200'
-              }`}
-            >
-              <Forward className="w-[18px] h-[18px] opacity-70" />
-              Forward
-            </button>
-            <button
-              onClick={() => { setContextMenu(null); }}
-              className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left ${
-                isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-gray-800 text-gray-200'
-              }`}
-            >
-              <AlertCircle className="w-[18px] h-[18px] opacity-70" />
-              Report
-            </button>
-            <button
-              onClick={() => { setContextMenu(null); }}
-              className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left ${
-                isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-gray-800 text-gray-200'
-              }`}
-            >
-              <CheckCircle2 className="w-[18px] h-[18px] opacity-70" />
-              Select
+              <Forward className="w-4 h-4 opacity-80 shrink-0" />
+              <span>Forward</span>
             </button>
 
-            {message.reactions && message.reactions.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                onToggleSelect?.(message.id);
+                setContextMenu(null);
+              }}
+              className={`mx-1.5 px-2.5 py-1.5 rounded-lg flex items-center gap-3.5 text-[13.5px] font-normal transition-colors text-left cursor-pointer ${
+                isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.07] text-[#ecebed]'
+              }`}
+            >
+              <CheckCheck className="w-4 h-4 opacity-80 shrink-0" />
+              <span>Select</span>
+            </button>
+
+            {isOutgoing && message.isRead && seenUser && (
               <>
-                <div className={`h-[1px] my-1 ${isLight ? 'bg-slate-100' : 'bg-gray-700/50'}`} />
-                {message.reactions.map((reaction) => {
-                  const firstUserId = reaction.users?.[0];
-                  const firstUser = firstUserId ? globalUsers?.[firstUserId] : null;
-                  return (
-                    <div key={reaction.emoji} className={`flex items-center justify-between px-3 py-1.5 text-[14px] font-medium ${isLight ? 'hover:bg-slate-100' : 'hover:bg-gray-800'}`}>
-                       <div className="flex items-center gap-3">
-                          <span className="text-lg">{reaction.emoji}</span>
-                          <span className={isLight ? 'text-slate-700' : 'text-gray-200'}>
-                             {firstUser?.name || firstUserId || 'User'}
-                             {reaction.users && reaction.users.length > 1 ? ` and ${reaction.users.length - 1} others` : ''}
-                          </span>
-                       </div>
-                       {firstUser && (
-                          <img src={firstUser.avatar || 'https://telegram.org/img/t_logo.png'} className="w-5 h-5 rounded-full object-cover ml-2" alt="" />
-                       )}
-                    </div>
-                  );
-                })}
+                <div className={`my-1 border-t ${isLight ? 'border-slate-100' : 'border-white/[0.06]'}`} />
+                <button
+                  type="button"
+                  onClick={() => setShowSeenDetails((prev) => !prev)}
+                  className={`mx-1.5 px-2.5 py-1.5 rounded-lg flex items-center justify-between text-[13.5px] font-normal transition-colors text-left cursor-pointer ${
+                    isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.07] text-[#ecebed]'
+                  }`}
+                >
+                  <span className="flex items-center gap-3.5">
+                    <CheckCheck className="w-4 h-4 opacity-80 shrink-0" />
+                    <span>1 Seen</span>
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <img
+                      src={seenUser.avatar || 'https://telegram.org/img/t_logo.png'}
+                      alt={seenUser.name}
+                      className="w-5 h-5 rounded-full object-cover"
+                    />
+                    <ChevronRight className={`w-3.5 h-3.5 opacity-60 transition-transform ${showSeenDetails ? 'rotate-90' : ''}`} />
+                  </span>
+                </button>
+                {showSeenDetails && (
+                  <div
+                    className={`mx-2 px-2.5 py-1.5 mb-1 rounded-lg flex items-center gap-2 text-xs ${
+                      isLight ? 'bg-slate-50 text-slate-700' : 'bg-white/[0.04] text-[#c7c6c8]'
+                    }`}
+                  >
+                    <img
+                      src={seenUser.avatar || 'https://telegram.org/img/t_logo.png'}
+                      alt={seenUser.name}
+                      className="w-5 h-5 rounded-full object-cover shrink-0"
+                    />
+                    <span className="truncate flex-1">{seenUser.name}</span>
+                  </div>
+                )}
               </>
             )}
 
             {isOutgoing && (
               <button
+                type="button"
                 onClick={() => {
                   if (activeChatId) deleteMessage(activeChatId, message.id);
                   setContextMenu(null);
                 }}
-                className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left text-red-500 hover:bg-red-500/10`}
+                className="mx-1.5 px-2.5 py-1.5 rounded-lg flex items-center gap-3.5 text-[13.5px] font-normal transition-colors text-left text-[#e5484d] hover:bg-red-500/10 cursor-pointer"
               >
-                <Trash2 className="w-[18px] h-[18px] opacity-70" />
-                Delete
+                <Trash2 className="w-4 h-4 shrink-0" />
+                <span>Delete</span>
               </button>
             )}
           </div>

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { 
-  ArrowLeft, X, Bell, Monitor, Volume2, User, Users, Megaphone, Heart, 
+  ArrowLeft, X, Bell, Monitor, Volume2, User, Users, Heart, 
   UserPlus, Pin, Phone
 } from 'lucide-react';
 import { useTelegram } from '../../context/TelegramContext';
@@ -26,7 +26,6 @@ export const NotificationsSettingsModal: React.FC<NotificationsSettingsModalProp
     allow_sound: false,
     private_chats: true,
     groups: true,
-    channels: true,
     reactions: true,
     contact_joined: true,
     pinned_messages: true,
@@ -105,7 +104,6 @@ export const NotificationsSettingsModal: React.FC<NotificationsSettingsModalProp
             <SectionHeader title="Notifications for chats" />
             <ToggleItem id="private_chats" label="Private chats" subLabel="Click here to change" icon={User} />
             <ToggleItem id="groups" label="Groups" subLabel="Click here to change" icon={Users} />
-            <ToggleItem id="channels" label="Channels" subLabel="Click here to change" icon={Megaphone} />
             <ToggleItem id="reactions" label="Reactions" subLabel="Messages, Poll votes" icon={Heart} />
           </div>
 

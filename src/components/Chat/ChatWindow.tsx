@@ -9,7 +9,6 @@ import {
   PinOff,
   Lock,
   Sparkles,
-  Radio,
   Image as ImageIcon,
   Users,
   Bot,
@@ -20,8 +19,6 @@ import {
   ArrowLeft,
   UserPlus,
   LogOut,
-  Bell,
-  BellOff,
   Bookmark,
   Cloud,
   PictureInPicture2,
@@ -51,8 +48,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 }) => {
   const now = useNow(1000);
   const { user: currentUser } = useAuth();
-  const { chats, activeChatId, setActiveChatId, messages, startCall, theme, chatWallpaper, setSearchInChatMode, clearHistory, leaveChat, toggleMute, globalUsers, markChatAsRead, joinChat, pinMessage } = useTelegram();
+  const { chats, activeChatId, setActiveChatId, messages, sendMessage, deleteMessage, startCall, theme, chatWallpaper, setSearchInChatMode, clearHistory, leaveChat, toggleMute, globalUsers, markChatAsRead, joinChat, pinMessage } = useTelegram();
   const [replyToMessage, setReplyToMessage] = useState<Message | null>(null);
+  const [editingMessage, setEditingMessage] = useState<Message | null>(null);
+  const [forwardingMessage, setForwardingMessage] = useState<Message | null>(null);
+  const [selectedMessageIds, setSelectedMessageIds] = useState<string[]>([]);
   const [isCompactView, setIsCompactView] = useState(false);
   const [currentPinnedIndex, setCurrentPinnedIndex] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
@@ -64,19 +64,19 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const isLight = theme === 'light';
 
+  useEffect(() => {
+    setSelectedMessageIds([]);
+    setEditingMessage(null);
+    setReplyToMessage(null);
+  }, [activeChatId]);
+
   const activeChat = chats.find((c) => c.id === activeChatId);
   const myIds = [currentUser?.id, 'user_me'].filter(Boolean) as string[];
   const isJoined = activeChat && (
-    (activeChat.type !== 'group' && activeChat.type !== 'channel')
+    activeChat.type !== 'group'
       ? true
       : Boolean(activeChat.memberIds && myIds.some(id => activeChat.memberIds?.includes(id)))
   );
-  const isChannelOwnerOrAdmin = activeChat && activeChat.type === 'channel'
-    ? Boolean(
-        (activeChat.creatorId && myIds.includes(activeChat.creatorId)) ||
-        (activeChat.adminIds && myIds.some(id => activeChat.adminIds?.includes(id)))
-      )
-    : true;
   const chatMessages = activeChatId ? messages[activeChatId] || [] : [];
   const pinnedMessages = chatMessages.filter((m) => m.isPinned);
 
@@ -225,6 +225,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 }`}
               />
             )}
+            {activeChat.type === 'private' && activeChat.id !== 'chat_saved' && isUserOnline(getOtherUser(activeChat.id), currentUser?.id, now) && (
+              <span
+                title="online"
+                className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#4ade80] ring-2 ${
+                  isLight ? 'ring-white' : 'ring-[#191819]'
+                }`}
+              />
+            )}
             {activeChat.type === 'secret' && (
               <div className="absolute -bottom-0.5 -right-0.5 bg-emerald-600 p-0.5 rounded-full text-white">
                 <Lock className="w-2.5 h-2.5" />
@@ -244,7 +252,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             </div>
             {activeChat.id !== 'chat_saved' && (
               <p className={`text-[12px] truncate ${isLight ? 'text-slate-500' : 'text-[#8e8d8f]'}`}>
-                {activeChat.type === 'group' || activeChat.type === 'channel' ? (
+                {activeChat.type === 'group' ? (
                   `${(activeChat.membersCount || 1).toLocaleString()} members`
                 ) : (
                   <span className={isUserOnline(getOtherUser(activeChat.id), currentUser?.id, now) ? 'text-[#ff6b8b] font-medium' : ''}>
@@ -342,7 +350,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               <div className={`absolute right-2 top-14 w-64 py-2 rounded-2xl shadow-2xl z-50 border animate-in fade-in zoom-in-95 ${
                 isLight ? 'bg-white border-slate-200' : 'bg-[#252425] border-white/[0.08]'
               }`}>
-                {activeChat.type !== 'group' && activeChat.type !== 'channel' && activeChat.id !== 'chat_saved' && (
+                {activeChat.type !== 'group' && activeChat.id !== 'chat_saved' && (
                   <>
                     <button
                       onClick={() => { setShowMoreMenu(false); startCall(activeChat.name, activeChat.avatar, false); }}
@@ -373,9 +381,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 </button>
                 <div className={`my-1 border-b ${isLight ? 'border-slate-100' : 'border-white/[0.08]'}`} />
                 <button onClick={() => { setShowMoreMenu(false); setShowProfile(true); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-[#f2f1f3]'}`}>
-                  <Info className="w-5 h-5 opacity-70" /> View {activeChat.type === 'channel' ? 'channel' : 'group'} info
+                  <Info className="w-5 h-5 opacity-70" /> View {activeChat.type === 'group' ? 'group' : 'chat'} info
                 </button>
-                {(activeChat.type === 'group' || activeChat.type === 'channel') && (
+                {activeChat.type === 'group' && (
                   <button
                     onClick={() => {
                       setShowMoreMenu(false);
@@ -401,15 +409,19 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 <button onClick={() => { setShowMoreMenu(false); clearHistory(activeChat.id); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-[#202b36] text-gray-200'}`}>
                   <svg className="w-5 h-5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg> Clear history
                 </button>
-                <div className={`my-1 border-b ${isLight ? 'border-slate-100' : 'border-white/10'}`} />
-                {isJoined ? (
-                  <button onClick={() => { setShowMoreMenu(false); leaveChat(activeChat.id); showToast(`Left ${activeChat.name}`); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] text-red-500 transition-colors ${isLight ? 'hover:bg-slate-100' : 'hover:bg-[#202b36]'}`}>
-                    <LogOut className="w-5 h-5 opacity-70" /> Leave {activeChat.type === 'channel' ? 'channel' : 'group'}
-                  </button>
-                ) : (
-                  <button onClick={() => { setShowMoreMenu(false); joinChat(activeChat.id); showToast(`Joined ${activeChat.name}`); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] text-sky-500 font-medium transition-colors ${isLight ? 'hover:bg-slate-100' : 'hover:bg-[#202b36]'}`}>
-                    <UserPlus className="w-5 h-5 opacity-70" /> Join {activeChat.type === 'channel' ? 'channel' : 'group'}
-                  </button>
+                {activeChat.type === 'group' && (
+                  <>
+                    <div className={`my-1 border-b ${isLight ? 'border-slate-100' : 'border-white/10'}`} />
+                    {isJoined ? (
+                      <button onClick={() => { setShowMoreMenu(false); leaveChat(activeChat.id); showToast(`Left ${activeChat.name}`); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] text-red-500 transition-colors ${isLight ? 'hover:bg-slate-100' : 'hover:bg-[#202b36]'}`}>
+                        <LogOut className="w-5 h-5 opacity-70" /> Leave group
+                      </button>
+                    ) : (
+                      <button onClick={() => { setShowMoreMenu(false); joinChat(activeChat.id); showToast(`Joined ${activeChat.name}`); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] text-sky-500 font-medium transition-colors ${isLight ? 'hover:bg-slate-100' : 'hover:bg-[#202b36]'}`}>
+                        <UserPlus className="w-5 h-5 opacity-70" /> Join group
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </>
@@ -496,7 +508,17 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             <MessageItem
               key={msg.id}
               message={msg}
-              onReplyTo={(m) => setReplyToMessage(m)}
+              onReplyTo={(m) => { setEditingMessage(null); setReplyToMessage(m); }}
+              onEditMessage={(m) => { setReplyToMessage(null); setEditingMessage(m); }}
+              onForwardMessage={(m) => setForwardingMessage(m)}
+              isSelected={selectedMessageIds.includes(msg.id)}
+              selectionMode={selectedMessageIds.length > 0}
+              onToggleSelect={(msgId) =>
+                setSelectedMessageIds((prev) =>
+                  prev.includes(msgId) ? prev.filter((id) => id !== msgId) : [...prev, msgId]
+                )
+              }
+              seenUser={activeChat.type === 'private' && activeChat.id !== 'chat_saved' ? getOtherUser(activeChat.id) : null}
               isHighlighted={highlightedMessageId === msg.id}
               onScrollToMessage={handleScrollToMessage}
             />
@@ -505,9 +527,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Message Input Bar or Join Button or Channel Restricted Bar */}
+      {/* Message Input Bar or Join Group Button */}
       <div className="z-10">
-        {!isJoined && (activeChat.type === 'group' || activeChat.type === 'channel') ? (
+        {!isJoined && activeChat.type === 'group' ? (
           <div className={`border-t ${isLight ? 'bg-white border-slate-200' : 'bg-[#191819] border-white/[0.06]'}`}>
             <button
               onClick={() => {
@@ -521,37 +543,66 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               }`}
             >
               <UserPlus className="w-4 h-4" />
-              Join {activeChat.type === 'channel' ? 'Channel' : 'Group'}
+              Join Group
             </button>
           </div>
-        ) : activeChat.type === 'channel' && !isChannelOwnerOrAdmin ? (
-          <div className={`p-3 border-t ${isLight ? 'bg-white border-slate-200 text-slate-700' : 'bg-[#191819] border-white/[0.06] text-gray-200'} flex items-center justify-between gap-3 px-5`}>
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-[#8e8d8f]">
-              <Lock className="w-4 h-4 text-amber-500 shrink-0" />
-              <span>Kanalda faqat yaratgan odam yozishi mumkin</span>
-            </div>
-            <button
-              onClick={() => {
-                toggleMute(activeChat.id);
-                showToast(activeChat.isMuted ? "Channel unmuted" : "Channel muted");
-              }}
-              className={`px-4 py-2 rounded-lg font-semibold text-xs tracking-wider uppercase transition-all flex items-center gap-2 cursor-pointer ${
-                activeChat.isMuted 
-                  ? 'bg-[#c82348]/20 text-[#ff5c7f] hover:bg-[#c82348]/30' 
-                  : isLight
-                  ? 'bg-slate-200 hover:bg-slate-300 text-slate-700'
-                  : 'bg-[#252425] hover:bg-[#323032] text-white'
+        ) : selectedMessageIds.length > 0 ? (
+          <div className="px-3 sm:px-4 pb-3 pt-1">
+            <div
+              className={`max-w-3xl mx-auto flex items-center justify-between px-4 py-2.5 rounded-full border shadow-lg ${
+                isLight ? 'bg-white border-slate-200 text-slate-800' : 'bg-[#232223] border-white/[0.06] text-white'
               }`}
             >
-              {activeChat.isMuted ? <BellOff className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
-              {activeChat.isMuted ? 'Muted' : 'Mute'}
-            </button>
+              <span className="text-[13.5px] font-medium">
+                {selectedMessageIds.length} selected
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const text = chatMessages
+                      .filter((m) => selectedMessageIds.includes(m.id) && m.text)
+                      .map((m) => m.text)
+                      .join('\n');
+                    if (text) navigator.clipboard.writeText(text);
+                    setSelectedMessageIds([]);
+                    showToast('Copied to clipboard');
+                  }}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                    isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-white/[0.08] text-gray-200'
+                  }`}
+                >
+                  Copy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectedMessageIds.forEach((id) => deleteMessage(activeChat.id, id));
+                    setSelectedMessageIds([]);
+                  }}
+                  className="px-3 py-1.5 rounded-full text-xs font-medium text-[#e5484d] hover:bg-red-500/10 transition-colors cursor-pointer"
+                >
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMessageIds([])}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                    isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-white/[0.08] text-[#8e8d8f]'
+                  }`}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
           </div>
         ) : (
           <MessageInput
             chatId={activeChat.id}
             replyToMessage={replyToMessage}
             onCancelReply={() => setReplyToMessage(null)}
+            editingMessage={editingMessage}
+            onCancelEdit={() => setEditingMessage(null)}
             onOpenCreatePoll={onOpenCreatePoll}
           />
         )}
@@ -562,6 +613,65 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           {toastMsg}
         </div>
       )}
+
+      {/* Forward Message Modal */}
+      {forwardingMessage && (
+        <div
+          onClick={() => setForwardingMessage(null)}
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-[340px] rounded-2xl border shadow-2xl overflow-hidden ${
+              isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#191819] border-white/[0.08] text-white'
+            }`}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.06]">
+              <h3 className="text-[15px] font-semibold">Forward to...</h3>
+              <button
+                type="button"
+                onClick={() => setForwardingMessage(null)}
+                className="text-xs text-[#8e8d8f] hover:text-white cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+            <div className="max-h-72 overflow-y-auto py-1.5">
+              {chats.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    sendMessage(
+                      c.id,
+                      forwardingMessage.text || '',
+                      forwardingMessage.mediaType,
+                      forwardingMessage.mediaUrl,
+                      forwardingMessage.poll
+                    );
+                    setForwardingMessage(null);
+                    setActiveChatId(c.id);
+                    showToast(`Forwarded to ${c.name}`);
+                  }}
+                  className={`w-full flex items-center gap-3 px-4 py-2 text-left transition-colors cursor-pointer ${
+                    isLight ? 'hover:bg-slate-100' : 'hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <img
+                    src={c.avatar || 'https://telegram.org/img/t_logo.png'}
+                    alt={c.name}
+                    className="w-9 h-9 rounded-full object-cover shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13.5px] font-medium truncate">{c.name}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* User Profile Modal */}
       {showProfile && (
         <UserProfileModal
@@ -570,7 +680,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           user={(activeChat.type === 'private' ? getOtherUser(activeChat.id) : null) || { id: activeChat.id, name: activeChat.name, username: activeChat.username, avatar: activeChat.avatar, membersCount: activeChat.membersCount, memberIds: activeChat.memberIds, type: activeChat.type, bio: activeChat.description } as any}
         />
       )}
-      {isAddMembersOpen && (activeChat.type === 'group' || activeChat.type === 'channel') && (
+      {isAddMembersOpen && activeChat.type === 'group' && (
         <AddMembersModal
           isOpen={isAddMembersOpen}
           onClose={() => setIsAddMembersOpen(false)}
