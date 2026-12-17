@@ -1,4 +1,4 @@
-import { isUserOnline } from "../../lib/time";
+import { isUserOnline, formatLastSeen, useNow } from "../../lib/time";
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Phone,
@@ -6,6 +6,7 @@ import {
   Search,
   MoreVertical,
   Pin,
+  PinOff,
   Lock,
   Sparkles,
   Radio,
@@ -21,29 +22,45 @@ import {
   LogOut,
   Bell,
   BellOff,
+  Bookmark,
+  Cloud,
+  PictureInPicture2,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { useTelegram } from '../../context/TelegramContext';
 import { useAuth } from '../../context/AuthContext';
 import { MessageItem } from './MessageItem';
 import { MessageInput } from './MessageInput';
 import { UserProfileModal } from '../Modals/UserProfileModal';
+import { AddMembersModal } from '../Modals/AddMembersModal';
 import { Message, User } from '../../types/telegram';
 
 interface ChatWindowProps {
   onOpenCreatePoll: () => void;
   onOpenMiniApp?: () => void;
+  isExpanded?: boolean;
+  onToggleExpand?: () => void;
 }
 
-export const ChatWindow: React.FC<ChatWindowProps> = ({ onOpenCreatePoll, onOpenMiniApp }) => {
+export const ChatWindow: React.FC<ChatWindowProps> = ({
+  onOpenCreatePoll,
+  onOpenMiniApp,
+  isExpanded = false,
+  onToggleExpand,
+}) => {
+  const now = useNow(1000);
   const { user: currentUser } = useAuth();
-  const { chats, activeChatId, setActiveChatId, messages, startCall, theme, setSearchInChatMode, clearHistory, leaveChat, toggleMute, globalUsers, markChatAsRead, joinChat } = useTelegram();
+  const { chats, activeChatId, setActiveChatId, messages, startCall, theme, chatWallpaper, setSearchInChatMode, clearHistory, leaveChat, toggleMute, globalUsers, markChatAsRead, joinChat, pinMessage } = useTelegram();
   const [replyToMessage, setReplyToMessage] = useState<Message | null>(null);
+  const [isCompactView, setIsCompactView] = useState(false);
   const [currentPinnedIndex, setCurrentPinnedIndex] = useState(0);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
   const showToast = (msg: string) => { setToastMsg(msg); setTimeout(() => setToastMsg(''), 3000); };
   const [showProfile, setShowProfile] = useState(false);
+  const [isAddMembersOpen, setIsAddMembersOpen] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const isLight = theme === 'light';
 
@@ -122,67 +139,92 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onOpenCreatePoll, onOpen
     return (
       <div
         className={`flex-1 hidden md:flex flex-col items-center justify-center p-8 text-center ${
-          isLight ? 'bg-[#e6ebe3] text-slate-500' : 'bg-[#0e1621] text-gray-500'
+          isLight ? 'tg-doodle-bg-light text-slate-500' : 'tg-doodle-bg-dark text-[#8e8e93]'
         }`}
       >
         <div
-          className={`w-20 h-20 rounded-full flex items-center justify-center mb-4 ${
-            isLight ? 'bg-white/80 shadow-md text-blue-600' : 'bg-gray-800/50 text-sky-400'
+          className={`px-4 py-1.5 rounded-full text-[13px] font-medium ${
+            isLight ? 'bg-white/85 text-slate-700 shadow-xs' : 'bg-[#212226]/90 text-[#d1d1d6] border border-white/[0.06]'
           }`}
         >
-          <Radio className="w-10 h-10 opacity-80" />
-        </div>
-        <h2 className={`text-lg font-bold ${isLight ? 'text-slate-800' : 'text-gray-300'}`}>
           Select a chat to start messaging
-        </h2>
-        <p className={`text-xs max-w-sm mt-1 ${isLight ? 'text-slate-500' : 'text-gray-500'}`}>
-          Telegram Web Pro with AES-256 Encrypted Tunnel & Realtime Messaging Architecture.
-        </p>
+        </div>
       </div>
     );
   }
+
+  const getChatAreaStyle = (): React.CSSProperties | undefined => {
+    if (chatWallpaper?.startsWith('color:')) {
+      return { backgroundColor: chatWallpaper.slice(6), backgroundImage: 'none' };
+    }
+    if (chatWallpaper?.startsWith('data:image/') || chatWallpaper?.startsWith('http')) {
+      return {
+        backgroundImage: `url(${chatWallpaper})`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+      };
+    }
+    if (chatWallpaper === 'forest') {
+      return { background: 'linear-gradient(180deg, #162824 0%, #111c1a 100%)' };
+    }
+    if (chatWallpaper === 'astro') {
+      return { backgroundColor: '#0c101b' };
+    }
+    if (chatWallpaper === 'pinky') {
+      return { backgroundColor: '#17121c' };
+    }
+    return undefined;
+  };
 
   return (
     <div className="flex-1 flex flex-row h-full w-full overflow-hidden relative">
       {/* Main Chat Area */}
       <div
-        className={`flex-1 flex flex-col relative h-full min-w-0 bg-cover bg-center bg-no-repeat`}
-        style={{
-          backgroundImage: isLight
-            ? 'url("https://telegram.org/img/t_logo.png")'
-            : 'url("https://telegram.org/img/t_logo.png")',
-          backgroundColor: isLight ? '#e6ebe3' : '#0e1621',
-          backgroundBlendMode: isLight ? 'overlay' : 'overlay',
-        }}
+        data-tour-id="tour-conversation"
+        style={getChatAreaStyle()}
+        className={`flex-1 flex flex-col relative h-full min-w-0 ${
+          isLight ? 'tg-doodle-bg-light' : 'tg-doodle-bg-dark'
+        } ${
+          isCompactView
+            ? 'max-w-[780px] mx-auto my-2 rounded-2xl border border-white/[0.06] shadow-2xl overflow-hidden'
+            : ''
+        }`}
       >
-      <div className={`absolute inset-0 z-0 ${isLight ? 'bg-[#e6ebe3]/90' : 'bg-[#0e1621]/90'}`} />
       
       {/* Header */}
       <div
-        className={`relative z-30 flex items-center justify-between px-3 py-2 sm:px-4 sm:py-2.5 border-b shadow-xs transition-colors ${
-          isLight ? 'bg-white border-slate-200' : 'bg-[#17212b] border-[#0e1621]'
+        className={`relative z-30 flex items-center justify-between mx-2.5 sm:mx-3 mt-2 px-3 py-2 sm:px-3.5 sm:py-2 rounded-2xl border transition-colors ${
+          isLight
+            ? 'bg-white/95 backdrop-blur-md border-slate-200 shadow-xs'
+            : 'bg-[#191819]/95 backdrop-blur-md border-white/[0.06] shadow-md'
         }`}
       >
-        <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
           <button
             onClick={() => setActiveChatId(null)}
             className={`md:hidden p-1.5 sm:p-2 mr-1 -ml-1.5 rounded-full transition-colors ${
               isLight
                 ? 'hover:bg-slate-100 text-slate-700'
-                : 'hover:bg-[#202b36] text-gray-200'
+                : 'hover:bg-white/[0.06] text-[#8e8d8f] hover:text-white'
             }`}
             title="Back to chat list"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div className="relative shrink-0 cursor-pointer" onClick={() => setShowProfile(true)}>
-            <img
-              src={displayAvatar || 'https://telegram.org/img/t_logo.png'}
-              alt={displayName}
-              className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover border ${
-                isLight ? 'border-slate-200' : 'border-gray-700'
-              }`}
-            />
+            {activeChat.id === 'chat_saved' ? (
+              <div className="w-9 h-9 rounded-full bg-[#248bf2] flex items-center justify-center text-white shadow-xs">
+                <Bookmark className="w-4 h-4 fill-current" />
+              </div>
+            ) : (
+              <img
+                src={displayAvatar || 'https://telegram.org/img/t_logo.png'}
+                alt={displayName}
+                className={`w-9 h-9 rounded-full object-cover ${
+                  isLight ? 'border border-slate-200' : ''
+                }`}
+              />
+            )}
             {activeChat.type === 'secret' && (
               <div className="absolute -bottom-0.5 -right-0.5 bg-emerald-600 p-0.5 rounded-full text-white">
                 <Lock className="w-2.5 h-2.5" />
@@ -191,94 +233,159 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onOpenCreatePoll, onOpen
           </div>
           <div className="min-w-0 flex-1 cursor-pointer" onClick={() => setShowProfile(true)}>
             <div className="flex items-center gap-1.5">
-              <h2 className={`text-sm sm:text-base font-bold truncate ${isLight ? 'text-slate-800' : 'text-white'}`}>
+              <h2 className={`text-[14.5px] sm:text-[15px] font-semibold truncate ${isLight ? 'text-slate-800' : 'text-white'}`}>
                 {displayName}
               </h2>
               {activeChat.isVerified && (
-                <span className="bg-blue-600 text-white p-0.5 rounded-full text-[8px] shrink-0">
+                <span className="bg-[#3898ff] text-white p-0.5 rounded-full text-[8px] shrink-0">
                   <Check className="w-2.5 h-2.5 stroke-[3]" />
                 </span>
               )}
             </div>
-            <p className={`text-[11px] sm:text-xs truncate font-medium ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-              {activeChat.type === 'group' || activeChat.type === 'channel' ? (
-                `${activeChat.membersCount || 1} members`
-              ) : (activeChat.isOnline || isUserOnline(getOtherUser(activeChat.id))) ? (
-                <span className="text-sky-500">online</span>
-              ) : (
-                (getOtherUser(activeChat.id)?.status === 'service notification') ? 'service notification' : 'last seen recently'
-              )}
-            </p>
+            {activeChat.id !== 'chat_saved' && (
+              <p className={`text-[12px] truncate ${isLight ? 'text-slate-500' : 'text-[#8e8d8f]'}`}>
+                {activeChat.type === 'group' || activeChat.type === 'channel' ? (
+                  `${(activeChat.membersCount || 1).toLocaleString()} members`
+                ) : (
+                  <span className={isUserOnline(getOtherUser(activeChat.id), currentUser?.id, now) ? 'text-[#ff6b8b] font-medium' : ''}>
+                    {formatLastSeen(getOtherUser(activeChat.id), currentUser?.id, now)}
+                  </span>
+                )}
+              </p>
+            )}
           </div>
         </div>
 
         {/* Header Actions */}
-        <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
-          {activeChat.type !== 'group' && activeChat.type !== 'channel' && (
-            <>
-              <button
-                onClick={() => startCall(activeChat.name, activeChat.avatar, false)}
-                title="Call"
-                className={`hidden sm:flex p-1.5 sm:p-2 rounded-full transition-colors ${
-                  isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-[#202b36] text-gray-400'
-                }`}
-              >
-                <Phone className="w-4 h-4 sm:w-5 sm:h-5" />
-              </button>
-              
-              <button
-                onClick={() => startCall(activeChat.name, activeChat.avatar, true)}
-                title="Video Call"
-                className={`hidden sm:flex p-1.5 sm:p-2 rounded-full transition-colors ${
-                  isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-[#202b36] text-gray-400'
-                }`}
-              >
-                <Video className="w-4 h-4 sm:w-5 sm:h-5" />
-              </button>
-            </>
-          )}
-          
-          <button onClick={() => setSearchInChatMode(true)}
-            title="Search in chat"
-            className={`p-1.5 sm:p-2 rounded-full transition-colors ${
-              isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-[#202b36] text-gray-400'
+        <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsCompactView((prev) => !prev)}
+            title={isCompactView ? 'Restore full width' : 'Compact chat view'}
+            className={`hidden sm:flex p-2 rounded-full transition-colors cursor-pointer ${
+              isCompactView
+                ? isLight
+                  ? 'bg-blue-50 text-blue-600'
+                  : 'bg-[#c82348]/20 text-[#ff6b8b]'
+                : isLight
+                ? 'hover:bg-slate-100 text-slate-500'
+                : 'hover:bg-white/[0.06] text-[#9c9b9d] hover:text-white'
             }`}
           >
-            <Search className="w-4 h-4 sm:w-5 sm:h-5" />
+            <PictureInPicture2 className="w-[18px] h-[18px]" />
           </button>
-          
+
           <button
+            type="button"
+            onClick={() => onToggleExpand?.()}
+            title={isExpanded ? 'Show sidebar' : 'Expand chat'}
+            className={`hidden md:flex p-2 rounded-full transition-colors cursor-pointer ${
+              isExpanded
+                ? isLight
+                  ? 'bg-blue-50 text-blue-600'
+                  : 'bg-[#c82348]/20 text-[#ff6b8b]'
+                : isLight
+                ? 'hover:bg-slate-100 text-slate-500'
+                : 'hover:bg-white/[0.06] text-[#9c9b9d] hover:text-white'
+            }`}
+          >
+            {isExpanded ? <Minimize2 className="w-[18px] h-[18px]" /> : <Maximize2 className="w-[18px] h-[18px]" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSearchInChatMode(true)}
+            title="Search in chat"
+            className={`p-2 rounded-full transition-colors cursor-pointer ${
+              isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-white/[0.06] text-[#9c9b9d] hover:text-white'
+            }`}
+          >
+            <Search className="w-[18px] h-[18px]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowProfile(true)}
+            title="Chat info"
+            className={`hidden sm:flex p-2 rounded-full transition-colors cursor-pointer ${
+              isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-white/[0.06] text-[#9c9b9d] hover:text-white'
+            }`}
+          >
+            <Info className="w-[18px] h-[18px]" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowMoreMenu(!showMoreMenu)}
             title="More"
-            className={`p-1.5 sm:p-2 rounded-full transition-colors ${
-              isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-[#202b36] text-gray-400'
+            className={`p-2 rounded-full transition-colors cursor-pointer ${
+              isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-white/[0.06] text-[#9c9b9d] hover:text-white'
             }`}
           >
-            <MoreVertical className="w-4 h-4 sm:w-5 sm:h-5" />
+            <MoreVertical className="w-[18px] h-[18px]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveChatId(null)}
+            title="Close chat"
+            className={`hidden md:flex p-2 rounded-full transition-colors cursor-pointer ${
+              isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-white/[0.06] text-[#9c9b9d] hover:text-white'
+            }`}
+          >
+            <X className="w-[18px] h-[18px]" />
           </button>
 
           {showMoreMenu && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setShowMoreMenu(false)} />
-              <div className={`absolute right-4 top-14 w-64 py-2 rounded-xl shadow-2xl z-50 animate-in fade-in zoom-in-95 ${
-                isLight ? 'bg-white border border-slate-100' : 'bg-[#17212b] border border-black/20'
+              <div className={`absolute right-2 top-14 w-64 py-2 rounded-2xl shadow-2xl z-50 border animate-in fade-in zoom-in-95 ${
+                isLight ? 'bg-white border-slate-200' : 'bg-[#252425] border-white/[0.08]'
               }`}>
-                <button className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-[#202b36] text-gray-200'}`}>
+                {activeChat.type !== 'group' && activeChat.type !== 'channel' && activeChat.id !== 'chat_saved' && (
+                  <>
+                    <button
+                      onClick={() => { setShowMoreMenu(false); startCall(activeChat.name, activeChat.avatar, false); }}
+                      className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] transition-colors cursor-pointer ${isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-[#f2f1f3]'}`}
+                    >
+                      <Phone className="w-5 h-5 opacity-70" /> Voice call
+                    </button>
+                    <button
+                      onClick={() => { setShowMoreMenu(false); startCall(activeChat.name, activeChat.avatar, true); }}
+                      className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] transition-colors cursor-pointer ${isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-[#f2f1f3]'}`}
+                    >
+                      <Video className="w-5 h-5 opacity-70" /> Video call
+                    </button>
+                    <div className={`my-1 border-b ${isLight ? 'border-slate-100' : 'border-white/[0.08]'}`} />
+                  </>
+                )}
+                <button className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-[#f2f1f3]'}`}>
                   <svg className="w-5 h-5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path></svg> Select tone
                 </button>
-                <button onClick={() => { setShowMoreMenu(false); toggleMute(activeChat.id); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-[#202b36] text-gray-200'}`}>
+                <button onClick={() => { setShowMoreMenu(false); toggleMute(activeChat.id); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-[#f2f1f3]'}`}>
                   <svg className="w-5 h-5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707 .707L5.586 15z"></path><line x1="17" y1="9" x2="23" y2="15"></line><line x1="23" y1="9" x2="17" y2="15"></line></svg> {activeChat.isMuted ? 'Enable sound' : 'Disable sound'}
                 </button>
-                <button onClick={() => { setShowMoreMenu(false); toggleMute(activeChat.id); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-[#202b36] text-gray-200'}`}>
+                <button onClick={() => { setShowMoreMenu(false); toggleMute(activeChat.id); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-[#f2f1f3]'}`}>
                   <svg className="w-5 h-5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"></path></svg> Mute for...
                 </button>
-                <button onClick={() => { setShowMoreMenu(false); toggleMute(activeChat.id); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] text-red-500 transition-colors ${isLight ? 'hover:bg-slate-100' : 'hover:bg-[#202b36]'}`}>
+                <button onClick={() => { setShowMoreMenu(false); toggleMute(activeChat.id); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] text-red-500 transition-colors ${isLight ? 'hover:bg-slate-100' : 'hover:bg-white/[0.06]'}`}>
                   <svg className="w-5 h-5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13.73 21a2 2 0 0 1-3.46 0"></path><path d="M18.63 13A17.89 17.89 0 0 1 18 8"></path><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"></path><path d="M18 8a6 6 0 0 0-9.33-5"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg> {activeChat.isMuted ? 'Unmute' : 'Mute forever'}
                 </button>
-                <div className={`my-1 border-b ${isLight ? 'border-slate-100' : 'border-white/10'}`} />
-                <button onClick={() => { setShowMoreMenu(false); setShowProfile(true); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-[#202b36] text-gray-200'}`}>
-                  <Info className="w-5 h-5 opacity-70" /> View group info
+                <div className={`my-1 border-b ${isLight ? 'border-slate-100' : 'border-white/[0.08]'}`} />
+                <button onClick={() => { setShowMoreMenu(false); setShowProfile(true); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-[#f2f1f3]'}`}>
+                  <Info className="w-5 h-5 opacity-70" /> View {activeChat.type === 'channel' ? 'channel' : 'group'} info
                 </button>
+                {(activeChat.type === 'group' || activeChat.type === 'channel') && (
+                  <button
+                    onClick={() => {
+                      setShowMoreMenu(false);
+                      setIsAddMembersOpen(true);
+                    }}
+                    className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-white/[0.06] text-[#f2f1f3]'}`}
+                  >
+                    <UserPlus className="w-5 h-5 opacity-70 text-[#ff6b8b]" /> Add members
+                  </button>
+                )}
                 <button onClick={() => { setShowMoreMenu(false); showToast('Group boosted! 🚀'); }} className={`w-full flex items-center gap-4 px-4 py-2 text-[14px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-800' : 'hover:bg-[#202b36] text-gray-200'}`}>
                   <svg className="w-5 h-5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg> Boost Group
                 </button>
@@ -316,34 +423,73 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onOpenCreatePoll, onOpen
           onClick={handlePinnedClick}
           className={`relative flex items-center justify-between px-4 py-2 border-b text-xs z-20 backdrop-blur-xs cursor-pointer select-none transition-colors ${
             isLight
-              ? 'bg-white/90 border-slate-200 hover:bg-slate-50'
-              : 'bg-[#17212b]/90 border-[#0e1621] hover:bg-[#1f2c3a]'
+              ? 'bg-white/95 border-slate-200 hover:bg-slate-50'
+              : 'bg-[#18191d]/95 border-white/[0.06] hover:bg-[#212226]'
           }`}
         >
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <div className="w-0.5 h-8 bg-[#4092d6] rounded-full shrink-0" />
+          <div className="flex items-center gap-3 min-w-0 flex-1 mr-3">
+            <div className="w-0.5 h-8 bg-[#3898ff] rounded-full shrink-0" />
             <div className="truncate min-w-0 flex-1">
-              <span className="font-semibold text-[#4092d6] block text-[13px] leading-tight mb-0.5">
-                Pinned message
+              <span className="font-semibold text-[#3898ff] block text-[12.5px] leading-tight mb-0.5">
+                Pinned message {pinnedMessages.length > 1 ? `(${((currentPinnedIndex % pinnedMessages.length) + 1)}/${pinnedMessages.length})` : ''}
               </span>
-              <span className={`truncate block text-[13px] ${isLight ? 'text-slate-700' : 'text-[#c8cdd3]'}`}>
+              <span className={`truncate block text-[13px] ${isLight ? 'text-slate-700' : 'text-[#d1d1d6]'}`}>
                 {pinnedMessages[currentPinnedIndex % pinnedMessages.length]?.text || pinnedMessages[0].text}
               </span>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              const target = pinnedMessages[currentPinnedIndex % pinnedMessages.length] || pinnedMessages[0];
+              if (activeChatId && target) {
+                pinMessage(activeChatId, target.id);
+              }
+            }}
+            className={`p-1.5 px-2.5 rounded-lg transition-colors flex items-center gap-1.5 text-xs font-medium cursor-pointer shrink-0 ${
+              isLight
+                ? 'text-slate-600 hover:text-red-600 hover:bg-red-50 border border-slate-200 hover:border-red-200'
+                : 'text-[#b5b7bd] hover:text-red-400 hover:bg-red-500/10 border border-white/[0.08] hover:border-red-500/30'
+            }`}
+            title="Unpin message"
+          >
+            <PinOff className="w-3.5 h-3.5" />
+            <span>Unpin</span>
+          </button>
         </div>
       )}
 
       {/* Messages List Area */}
-      <div className="flex-1 overflow-y-auto p-6 md:p-8 space-y-4 relative z-10">
+      <div className="flex-1 overflow-y-auto px-4 py-4 md:px-6 md:py-5 space-y-2.5 relative z-10">
         {chatMessages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center p-6 text-slate-400">
-            <div className="w-16 h-16 rounded-full bg-white/80 shadow-sm flex items-center justify-center mb-3 text-blue-600">
-              <Sparkles className="w-8 h-8 opacity-80" />
-            </div>
-            <p className={`text-sm font-semibold ${isLight ? 'text-slate-700' : 'text-gray-300'}`}>
-              No messages here yet...
-            </p>
+          <div className="flex flex-col items-center justify-center h-full text-center p-6">
+            {activeChat.id === 'chat_saved' ? (
+              <div
+                className={`rounded-2xl p-6 max-w-[290px] shadow-xl border text-left ${
+                  isLight
+                    ? 'bg-white/95 border-slate-200 text-slate-700'
+                    : 'bg-[#1b1a1b]/95 border-white/[0.06] text-[#d4d3d5]'
+                }`}
+              >
+                <div className="flex justify-center mb-3">
+                  <Cloud className={`w-10 h-10 stroke-[1.6] ${isLight ? 'text-blue-500' : 'text-white'}`} />
+                </div>
+                <h3 className={`text-sm font-semibold text-center mb-3 ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                  Your cloud storage
+                </h3>
+                <ul className="space-y-1.5 text-[12.5px] leading-snug opacity-90">
+                  <li>Forward messages here to save them</li>
+                  <li>Send media and files to store them</li>
+                  <li>Access this chat from any device</li>
+                  <li>Use search to quickly find things</li>
+                </ul>
+              </div>
+            ) : (
+              <div className={`px-4 py-2 rounded-2xl text-[13px] font-medium ${isLight ? 'bg-white/85 text-slate-700 shadow-xs' : 'bg-[#252425]/90 text-[#d4d3d5] border border-white/[0.06]'}`}>
+                No messages here yet...
+              </div>
+            )}
           </div>
         ) : (
           chatMessages.map((msg) => (
@@ -362,21 +508,25 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onOpenCreatePoll, onOpen
       {/* Message Input Bar or Join Button or Channel Restricted Bar */}
       <div className="z-10">
         {!isJoined && (activeChat.type === 'group' || activeChat.type === 'channel') ? (
-          <div className={`p-4 border-t ${isLight ? 'bg-white border-slate-200' : 'bg-[#17212b] border-[#0e1621]'} flex justify-center items-center`}>
+          <div className={`border-t ${isLight ? 'bg-white border-slate-200' : 'bg-[#191819] border-white/[0.06]'}`}>
             <button
               onClick={() => {
                 joinChat(activeChat.id);
                 showToast(`Joined ${activeChat.name}`);
               }}
-              className="w-full max-w-sm py-3 bg-sky-500 hover:bg-sky-600 text-white font-semibold rounded-xl transition-all shadow-md hover:shadow-lg uppercase text-sm tracking-wide flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
+              className={`w-full h-[52px] font-semibold transition-colors uppercase text-[13px] tracking-wider flex items-center justify-center gap-2 cursor-pointer ${
+                isLight
+                  ? 'text-[#3898ff] hover:bg-slate-50 active:bg-slate-100'
+                  : 'text-[#ff5c7f] hover:bg-white/[0.04] active:bg-white/[0.08]'
+              }`}
             >
-              <UserPlus className="w-5 h-5" />
+              <UserPlus className="w-4 h-4" />
               Join {activeChat.type === 'channel' ? 'Channel' : 'Group'}
             </button>
           </div>
         ) : activeChat.type === 'channel' && !isChannelOwnerOrAdmin ? (
-          <div className={`p-3.5 border-t ${isLight ? 'bg-white border-slate-200 text-slate-700' : 'bg-[#17212b] border-[#0e1621] text-gray-200'} flex items-center justify-between gap-3 px-6 shadow-inner`}>
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-gray-400">
+          <div className={`p-3 border-t ${isLight ? 'bg-white border-slate-200 text-slate-700' : 'bg-[#191819] border-white/[0.06] text-gray-200'} flex items-center justify-between gap-3 px-5`}>
+            <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-[#8e8d8f]">
               <Lock className="w-4 h-4 text-amber-500 shrink-0" />
               <span>Kanalda faqat yaratgan odam yozishi mumkin</span>
             </div>
@@ -387,8 +537,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onOpenCreatePoll, onOpen
               }}
               className={`px-4 py-2 rounded-lg font-semibold text-xs tracking-wider uppercase transition-all flex items-center gap-2 cursor-pointer ${
                 activeChat.isMuted 
-                  ? 'bg-sky-500/10 text-sky-500 hover:bg-sky-500/20' 
-                  : 'bg-slate-200 dark:bg-white/10 hover:bg-slate-300 dark:hover:bg-white/20 text-slate-700 dark:text-white'
+                  ? 'bg-[#c82348]/20 text-[#ff5c7f] hover:bg-[#c82348]/30' 
+                  : isLight
+                  ? 'bg-slate-200 hover:bg-slate-300 text-slate-700'
+                  : 'bg-[#252425] hover:bg-[#323032] text-white'
               }`}
             >
               {activeChat.isMuted ? <BellOff className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
@@ -416,6 +568,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ onOpenCreatePoll, onOpen
           isOpen={showProfile}
           onClose={() => setShowProfile(false)}
           user={(activeChat.type === 'private' ? getOtherUser(activeChat.id) : null) || { id: activeChat.id, name: activeChat.name, username: activeChat.username, avatar: activeChat.avatar, membersCount: activeChat.membersCount, memberIds: activeChat.memberIds, type: activeChat.type, bio: activeChat.description } as any}
+        />
+      )}
+      {isAddMembersOpen && (activeChat.type === 'group' || activeChat.type === 'channel') && (
+        <AddMembersModal
+          isOpen={isAddMembersOpen}
+          onClose={() => setIsAddMembersOpen(false)}
+          chat={activeChat}
         />
       )}
     </div>

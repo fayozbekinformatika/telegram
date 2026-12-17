@@ -16,12 +16,9 @@ export const currentUserDefault: User = {
 };
 
 export const initialFolders: ChatFolder[] = [
-  { id: 'all', name: 'All Chats', icon: '💬' },
-  { id: 'personal', name: 'Personal', icon: '👤', chatTypes: ['private', 'secret'] },
-  { id: 'work', name: 'Work', icon: '💼', chatTypes: ['group'] },
-  { id: 'channels', name: 'Channels', icon: '📢', chatTypes: ['channel'] },
-  { id: 'bots', name: 'Bots & AI', icon: '🤖', chatTypes: ['bot'] },
-  { id: 'unread', name: 'Unread', icon: '🔔' },
+  { id: 'all', name: 'All', icon: '💬' },
+  { id: 'personal', name: 'Private', icon: '👤', chatTypes: ['private', 'secret'] },
+  { id: 'work', name: 'Groups', icon: '👥', chatTypes: ['group', 'channel'] },
 ];
 
 export const initialStories: Story[] = [

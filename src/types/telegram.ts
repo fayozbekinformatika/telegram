@@ -75,6 +75,11 @@ export interface Message {
   spoiler?: boolean;
   viewsCount?: number;
   effectEmoji?: string;
+  inviteChatId?: string;
+  inviteChatName?: string;
+  inviteChatType?: ChatType;
+  inviteChatAvatar?: string;
+  inviteChatMembersCount?: number;
 }
 
 export interface Chat {

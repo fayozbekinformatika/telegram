@@ -1,20 +1,19 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Users,
-  Radio,
-  User as UserIcon,
-  Phone,
   Bookmark,
-  Settings,
-  Moon,
-  Sun,
-  LogOut,
-  ChevronDown,
-  Wallet,
+  BookUser,
+  Inbox,
+  History,
+  Users,
+  FolderPlus,
+  Palette,
+  FolderDown,
+  Bell,
+  PictureInPicture2,
+  Maximize2,
 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
 import { useTelegram } from '../../context/TelegramContext';
-import { UserProfileModal } from '../Modals/UserProfileModal';
+import { useToast } from '../../context/ToastContext';
 
 interface SideMenuDrawerProps {
   isOpen: boolean;
@@ -23,6 +22,10 @@ interface SideMenuDrawerProps {
   onOpenSettings: () => void;
   onOpenPasscode: () => void;
   onOpenContacts: () => void;
+  onOpenMessageRequests?: () => void;
+  onOpenStoryArchive?: () => void;
+  onOpenNewFolder?: () => void;
+  onOpenAppearance?: () => void;
   onOpenCalls: () => void;
 }
 
@@ -32,199 +35,249 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
   onOpenNewChat,
   onOpenSettings,
   onOpenContacts,
-  onOpenCalls,
+  onOpenMessageRequests,
+  onOpenStoryArchive,
+  onOpenNewFolder,
+  onOpenAppearance,
 }) => {
-  const { user } = useAuth();
-  const { theme, setTheme, setActiveChatId } = useTelegram();
-  const [showMyProfile, setShowMyProfile] = React.useState(false);
+  const { theme, setActiveChatId } = useTelegram();
+  const { showToast } = useToast();
   const isLight = theme === 'light';
+
+  const [desktopNotifs, setDesktopNotifs] = useState<boolean>(() => {
+    return localStorage.getItem('tg_desktop_notifs') === '1';
+  });
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(() => {
+    return typeof document !== 'undefined' && Boolean(document.fullscreenElement);
+  });
+  const [anchorPos, setAnchorPos] = useState<{ top: number; left: number }>({ top: 132, left: 12 });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const menuBtn = document.querySelector('[data-tour-id="tour-menu"]') as HTMLElement | null;
+    if (menuBtn) {
+      const rect = menuBtn.getBoundingClientRect();
+      setAnchorPos({
+        top: rect.bottom + 8,
+        left: Math.max(8, rect.left),
+      });
+    }
+    setIsFullscreen(Boolean(document.fullscreenElement));
+
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  const toggleNightMode = () => {
-    setTheme(isLight ? 'dark' : 'light');
+  const toggleDesktopNotifs = () => {
+    const next = !desktopNotifs;
+    setDesktopNotifs(next);
+    localStorage.setItem('tg_desktop_notifs', next ? '1' : '0');
+    if (next && typeof Notification !== 'undefined' && Notification.requestPermission) {
+      Notification.requestPermission().catch(() => {});
+    }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex">
-      <UserProfileModal 
-        isOpen={showMyProfile} 
-        onClose={() => setShowMyProfile(false)} 
-        user={{ id: user?.id || 'me', name: user?.name || 'Fayozbek Yusubjonov', username: "fayozchek", avatar: user?.avatar || 'https://i.pravatar.cc/150?u=a042581f4e29026024d', isOnline: true } as any}
-      />
-      
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-black/50 backdrop-blur-sm transition-opacity"
-        onClick={onClose}
-      />
+  const toggleFullScreen = () => {
+    if (typeof document === 'undefined') return;
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().then(() => setIsFullscreen(true)).catch(() => {});
+    } else {
+      document.exitFullscreen?.().then(() => setIsFullscreen(false)).catch(() => {});
+    }
+  };
 
-      {/* Drawer Card */}
+  const itemClass = `w-full flex items-center gap-3 px-3.5 py-2 text-[13px] rounded-lg transition-colors cursor-pointer ${
+    isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-white/[0.06] text-[#e5e4e6]'
+  }`;
+  const iconClass = `w-4 h-4 shrink-0 ${isLight ? 'text-slate-500' : 'text-[#9c9b9d]'}`;
+  const dividerClass = `my-1.5 border-t ${isLight ? 'border-slate-100' : 'border-white/[0.07]'}`;
+
+  return (
+    <div className="fixed inset-0 z-50">
+      {/* Click-away backdrop */}
+      <div className="fixed inset-0" onClick={onClose} />
+
+      {/* Floating Menu Popover */}
       <div
-        className={`relative w-72 max-w-[85vw] h-full flex flex-col shadow-2xl z-10 animate-in slide-in-from-left duration-200 ${
-          isLight ? 'bg-white text-slate-800' : 'bg-[#17212b] text-white'
+        style={{ top: anchorPos.top, left: anchorPos.left }}
+        className={`fixed w-[252px] rounded-2xl shadow-2xl border p-1.5 z-10 animate-in fade-in zoom-in-95 ${
+          isLight
+            ? 'bg-white text-slate-800 border-slate-200'
+            : 'bg-[#191819] text-white border-white/[0.08]'
         }`}
       >
-        {/* User Profile Header */}
-        <div
-          className={`p-4 relative ${
-            isLight
-              ? 'bg-blue-500 text-white'
-              : 'bg-[#17212b] text-white border-b border-black/20'
-          }`}
+        <button
+          type="button"
+          onClick={() => {
+            setActiveChatId('chat_saved');
+            onClose();
+          }}
+          className={itemClass}
         >
-          <div className="flex items-center justify-between mb-2">
-            <div className="w-12 h-12 rounded-full overflow-hidden bg-blue-600 flex items-center justify-center text-xl font-bold">
-              {user?.avatar ? (
-                <img
-                  src={user.avatar}
-                  alt={user?.name}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                (user?.name || 'T')[0]
-              )}
-            </div>
-            <button className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-black/10 transition-colors">
-              <ChevronDown className="w-5 h-5 opacity-70" />
-            </button>
-          </div>
-          <div className="flex flex-col mt-3">
-            <h2 className={`text-[15px] font-medium leading-tight ${user?.profileColor ? user.profileColor.replace('bg-', 'text-') : ''}`}>
-              {user?.name || 'Telegram User'}
-            </h2>
-            <button className="text-[13px] text-sky-400 font-medium text-left mt-0.5 hover:underline">
-              Set Emoji Status
-            </button>
-          </div>
-        </div>
+          <Bookmark className={iconClass} />
+          <span className="flex-1 text-left font-medium">Saved Messages</span>
+          <span className={`text-[11px] ${isLight ? 'text-slate-400' : 'text-[#7c7b7d]'}`}>Ctrl+0</span>
+        </button>
 
-        {/* Menu Items List */}
-        <div className="flex-1 overflow-y-auto py-2 space-y-0.5">
-          <button
-            onClick={() => { setShowMyProfile(true); }}
-            className={`w-full flex items-center gap-4 px-5 py-3 text-[15px] transition-colors ${
-              isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-[#202b36] text-gray-200'
-            }`}
-          >
-            <UserIcon className="w-5 h-5 opacity-70" />
-            <span className="font-medium flex-1 text-left">My Profile</span>
-          </button>
-          <div className={`my-1 border-t ${isLight ? 'border-slate-100' : 'border-black/20'}`} />
-          <button
-            onClick={() => {
-              onOpenNewChat('group');
-              onClose();
-            }}
-            className={`w-full flex items-center gap-4 px-5 py-3 text-[15px] transition-colors ${
-              isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-[#202b36] text-gray-200'
-            }`}
-          >
-            <svg className="w-5 h-5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"></path></svg>
-            <span className="font-medium flex-1 text-left">New Group</span>
-          </button>
-          <button
-            onClick={() => {
-              onOpenNewChat('channel');
-              onClose();
-            }}
-            className={`w-full flex items-center gap-4 px-5 py-3 text-[15px] transition-colors ${
-              isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-[#202b36] text-gray-200'
-            }`}
-          >
-            <Radio className="w-5 h-5 opacity-70" />
-            <span className="font-medium flex-1 text-left">Channel</span>
-          </button>
-          
-          <button
-            onClick={() => {
-              setActiveChatId('saved_messages');
-              onClose();
-            }}
-            className={`w-full flex items-center gap-4 px-5 py-3 text-[15px] transition-colors ${
-              isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-[#202b36] text-gray-200'
-            }`}
-          >
-            <Bookmark className="w-5 h-5 opacity-70" />
-            <span className="font-medium flex-1 text-left">Saved Messages</span>
-          </button>
-          
-          <button
-            onClick={() => { onOpenContacts(); onClose(); }}
-            className={`w-full flex items-center gap-4 px-5 py-3 text-[15px] transition-colors ${
-              isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-[#202b36] text-gray-200'
-            }`}
-          >
-            <UserIcon className="w-5 h-5 opacity-70" />
-            <span className="font-medium flex-1 text-left">Contacts</span>
-          </button>
-          
-          <button
-            onClick={() => {
-              onOpenSettings();
-              onClose();
-            }}
-            className={`w-full flex items-center gap-4 px-5 py-3 text-[15px] transition-colors ${
-              isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-[#202b36] text-gray-200'
-            }`}
-          >
-            <Settings className="w-5 h-5 opacity-70" />
-            <span className="font-medium flex-1 text-left">Settings</span>
-          </button>
-          
-          <button
-            onClick={toggleNightMode}
-            className={`w-full flex items-center gap-4 px-5 py-3 text-[15px] transition-colors ${
-              isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-[#202b36] text-gray-200'
-            }`}
-          >
-            <Moon className="w-5 h-5 opacity-70" />
-            <span className="font-medium flex-1 text-left">Dark Mode</span>
-            {/* Toggle switch */}
-            <div className={`w-8 h-4 rounded-full relative transition-colors ${!isLight ? 'bg-sky-500' : 'bg-slate-300'}`}>
-              <div className={`absolute top-0.5 bottom-0.5 w-3 bg-white rounded-full transition-transform ${!isLight ? 'translate-x-4' : 'translate-x-0.5'}`} />
-            </div>
-          </button>
-          
-          <button className={`w-full flex items-center gap-4 px-5 py-3 text-[15px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-[#202b36] text-gray-200'}`}>
-            <svg className="w-5 h-5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-            <span className="font-medium flex-1 text-left">Animations</span>
-          </button>
-          
-          <button className={`w-full flex items-center gap-4 px-5 py-3 text-[15px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-[#202b36] text-gray-200'}`}>
-            <svg className="w-5 h-5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
-            <span className="font-medium flex-1 text-left">Telegram Features</span>
-          </button>
-          
-          <button className={`w-full flex items-center gap-4 px-5 py-3 text-[15px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-[#202b36] text-gray-200'}`}>
-            <svg className="w-5 h-5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"></path><path d="M2 17l10 5 10-5M2 12l10 5 10-5"></path></svg>
-            <span className="font-medium flex-1 text-left">Report Bug</span>
-          </button>
-          
-          <button className={`w-full flex items-center gap-4 px-5 py-3 text-[15px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-[#202b36] text-gray-200'}`}>
-            <svg className="w-5 h-5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
-            <span className="font-medium flex-1 text-left">Switch to K Version</span>
-          </button>
-          
-          <button className={`w-full flex items-center gap-4 px-5 py-3 text-[15px] transition-colors ${isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-[#202b36] text-gray-200'}`}>
-            <svg className="w-5 h-5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
-            <span className="font-medium flex-1 text-left">Install App</span>
-          </button>
-        </div>
-
-        {/* Footer */}
-        <div
-          className={`p-4 border-t flex flex-col justify-center ${
-            isLight ? 'border-slate-100 text-slate-500' : 'border-black/20 text-gray-500'
-          }`}
+        <button
+          type="button"
+          onClick={() => {
+            onOpenContacts();
+            onClose();
+          }}
+          className={itemClass}
         >
-          <span className="text-[13px] font-medium mb-0.5">
-            Telegram Web Z
-          </span>
-          <span className="text-[12px]">
-            Version 2.1.2 alpha — About
-          </span>
-        </div>
+          <BookUser className={iconClass} />
+          <span className="flex-1 text-left font-medium">Contacts</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onOpenMessageRequests?.();
+            onClose();
+          }}
+          className={itemClass}
+        >
+          <Inbox className={iconClass} />
+          <span className="flex-1 text-left font-medium">Message requests</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            if (onOpenStoryArchive) onOpenStoryArchive();
+            else showToast('Story archive is empty');
+          }}
+          className={itemClass}
+        >
+          <History className={iconClass} />
+          <span className="flex-1 text-left font-medium">Story archive</span>
+        </button>
+
+        <div className={dividerClass} />
+
+        <button
+          type="button"
+          onClick={() => {
+            onOpenNewChat('group');
+            onClose();
+          }}
+          className={itemClass}
+        >
+          <Users className={iconClass} />
+          <span className="flex-1 text-left font-medium">New group</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            if (onOpenNewFolder) onOpenNewFolder();
+            else showToast('Use the + folder icon in tabs to create a folder');
+          }}
+          className={itemClass}
+        >
+          <FolderPlus className={iconClass} />
+          <span className="flex-1 text-left font-medium">New folder</span>
+        </button>
+
+        <div className={dividerClass} />
+
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            if (onOpenAppearance) onOpenAppearance();
+            else onOpenSettings();
+          }}
+          className={itemClass}
+        >
+          <Palette className={iconClass} />
+          <span className="flex-1 text-left font-medium">Appearance</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            showToast('Downloads saved to browser default folder');
+          }}
+          className={itemClass}
+        >
+          <FolderDown className={iconClass} />
+          <span className="flex-1 text-left font-medium">Downloads folder...</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleDesktopNotifs}
+          className={itemClass}
+        >
+          <Bell className={iconClass} />
+          <span className="flex-1 text-left font-medium">Desktop notifications</span>
+          <div
+            className={`w-8 h-[18px] rounded-full relative transition-colors shrink-0 ${
+              desktopNotifs
+                ? isLight
+                  ? 'bg-blue-500'
+                  : 'bg-[#c82348]'
+                : isLight
+                ? 'bg-slate-300'
+                : 'bg-[#3c3b3d]'
+            }`}
+          >
+            <div
+              className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white transition-transform ${
+                desktopNotifs ? 'translate-x-[16px]' : 'translate-x-[2px]'
+              }`}
+            />
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+          }}
+          className={itemClass}
+        >
+          <PictureInPicture2 className={iconClass} />
+          <span className="flex-1 text-left font-medium">Floating window</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleFullScreen}
+          className={itemClass}
+        >
+          <Maximize2 className={iconClass} />
+          <span className="flex-1 text-left font-medium">Full screen</span>
+          <span className={`text-[11px] mr-1 ${isLight ? 'text-slate-400' : 'text-[#7c7b7d]'}`}>Alt+G</span>
+          <div
+            className={`w-8 h-[18px] rounded-full relative transition-colors shrink-0 ${
+              isFullscreen
+                ? isLight
+                  ? 'bg-blue-500'
+                  : 'bg-[#c82348]'
+                : isLight
+                ? 'bg-slate-300'
+                : 'bg-[#3c3b3d]'
+            }`}
+          >
+            <div
+              className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white transition-transform ${
+                isFullscreen ? 'translate-x-[16px]' : 'translate-x-[2px]'
+              }`}
+            />
+          </div>
+        </button>
       </div>
     </div>
   );

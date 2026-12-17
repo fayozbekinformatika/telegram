@@ -1,126 +1,211 @@
-import React, { useState } from 'react';
-import { Search, SortAsc, X } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { Search, Users, X } from 'lucide-react';
 import { useTelegram } from '../../context/TelegramContext';
+import { useAuth } from '../../context/AuthContext';
+import { User } from '../../types/telegram';
 
 interface ContactsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onOpenNewGroup?: () => void;
 }
 
-export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose }) => {
-  const { theme, chats, createNewChat, setActiveChatId } = useTelegram();
+export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, onOpenNewGroup }) => {
+  const { theme, chats, setActiveChatId, globalUsers, startChatWithUser } = useTelegram();
+  const { user: currentUser } = useAuth();
   const [search, setSearch] = useState('');
-  const [isAdding, setIsAdding] = useState(false);
-  const [email, setEmail] = useState('');
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
 
   const isLight = theme === 'light';
-  
+  const myIds = useMemo(() => [currentUser?.id, 'user_me'].filter(Boolean) as string[], [currentUser]);
+
+  const contactItems = useMemo(() => {
+    const items: {
+      id: string;
+      name: string;
+      avatar?: string;
+      username?: string;
+      targetUser: User | null;
+      chatId?: string;
+    }[] = [];
+    const seenUserIds = new Set<string>();
+
+    chats
+      .filter((chat) => chat.type === 'private' && chat.id !== 'chat_saved')
+      .forEach((chat) => {
+        const targetUser =
+          (chat.participantIds
+            ? (Object.values(globalUsers || {}) as User[]).find(
+                (u) => chat.participantIds?.includes(u.id) && !myIds.includes(u.id)
+              )
+            : null) ||
+          (chat.memberIds
+            ? (Object.values(globalUsers || {}) as User[]).find(
+                (u) => chat.memberIds?.includes(u.id) && !myIds.includes(u.id)
+              )
+            : null) ||
+          (Object.values(globalUsers || {}) as User[]).find(
+            (u) => !myIds.includes(u.id) && chat.id.includes(u.id)
+          ) ||
+          null;
+
+        if (targetUser) {
+          seenUserIds.add(targetUser.id);
+        }
+
+        items.push({
+          id: chat.id,
+          name: targetUser?.name || chat.name,
+          avatar: targetUser?.avatar || chat.avatar,
+          username: targetUser?.username || chat.username,
+          targetUser,
+          chatId: chat.id,
+        });
+      });
+
+    (Object.values(globalUsers || {}) as User[]).forEach((u) => {
+      if (!u || !u.id || myIds.includes(u.id) || seenUserIds.has(u.id)) return;
+      items.push({
+        id: `user_${u.id}`,
+        name: u.name || u.username || 'User',
+        avatar: u.avatar,
+        username: u.username,
+        targetUser: u,
+      });
+    });
+
+    const q = search.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        (item.username && item.username.toLowerCase().includes(q))
+    );
+  }, [chats, globalUsers, myIds, search]);
+
   if (!isOpen) return null;
 
-  const bgModal = isLight ? 'bg-white text-slate-800' : 'bg-[#17212b] text-white';
-  const textSub = isLight ? 'text-slate-500' : 'text-gray-400';
-  const borderCol = isLight ? 'border-slate-100' : 'border-black/20';
-  const inputBg = isLight ? 'bg-slate-100' : 'bg-[#242f3d]';
-  const inputBorder = isLight ? 'border-transparent' : 'border-[#17212b]';
+  const handleClose = () => {
+    setSearch('');
+    onClose();
+  };
 
-  if (isAdding) {
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity" onClick={() => setIsAdding(false)} />
-        <div className={`relative w-full max-w-[340px] flex flex-col rounded-xl shadow-2xl z-10 ${bgModal} animate-in fade-in zoom-in-95 p-5`}>
-          <h2 className="font-medium text-[17px] mb-4">Add Contact</h2>
-          <div className="space-y-4 mb-6">
-            <div className="relative">
-              <input type="text" placeholder="First Name" value={firstName} onChange={(e) => setFirstName(e.target.value)} className={`w-full bg-transparent border-b ${borderCol} focus:border-sky-500 focus:outline-none pb-1 text-[15px]`} />
-            </div>
-            <div className="relative">
-              <input type="text" placeholder="Last Name (optional)" value={lastName} onChange={(e) => setLastName(e.target.value)} className={`w-full bg-transparent border-b ${borderCol} focus:border-sky-500 focus:outline-none pb-1 text-[15px]`} />
-            </div>
-            <div className="relative">
-              <input type="text" placeholder="Email or Username" value={email} onChange={(e) => setEmail(e.target.value)} className={`w-full bg-transparent border-b ${borderCol} focus:border-sky-500 focus:outline-none pb-1 text-[15px]`} />
-            </div>
-          </div>
-          <div className="flex justify-end gap-4">
-            <button onClick={() => setIsAdding(false)} className="text-sky-500 font-medium hover:text-sky-600">Cancel</button>
-            <button onClick={() => {
-              if (firstName.trim() || email.trim()) {
-                const name = (firstName + ' ' + lastName).trim() || email;
-                // Add to contacts by creating a private chat (in our mock structure)
-                // Assuming we can access createNewChat from context
-                createNewChat(name, 'private', email, 'Added from contacts');
-              }
-              setIsAdding(false);
-              setFirstName('');
-              setLastName('');
-              setEmail('');
-            }} className="text-sky-500 font-medium hover:text-sky-600">Done</button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-
-
-  const contacts = chats.filter(chat => chat.type === 'private');
-  
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black/40 backdrop-blur-sm transition-opacity" onClick={onClose} />
-      
-      <div className={`relative w-full max-w-[340px] h-[500px] max-h-[85vh] flex flex-col rounded-xl shadow-2xl z-10 ${bgModal} animate-in fade-in zoom-in-95`}>
+      <div className="fixed inset-0 bg-black/50 backdrop-blur-[2px] transition-opacity" onClick={handleClose} />
+
+      <div
+        className={`relative w-full max-w-[380px] rounded-2xl shadow-2xl z-10 border p-5 animate-in fade-in zoom-in-95 ${
+          isLight
+            ? 'bg-white text-slate-800 border-slate-200'
+            : 'bg-[#191819] text-white border-white/[0.08]'
+        }`}
+      >
         {/* Header */}
-        <div className={`flex items-center px-5 py-4`}>
-          <h2 className="font-medium text-[17px] flex-1">Contacts</h2>
-          <button className="p-2 hover:bg-black/5 rounded-full transition-colors mr-1 text-gray-400 hover:text-inherit">
-            <SortAsc className="w-5 h-5" />
-          </button>
-          <button className="p-2 hover:bg-black/5 rounded-full transition-colors hidden text-gray-400 hover:text-inherit">
+        <div className="flex items-center gap-3.5 mb-4">
+          <button
+            type="button"
+            onClick={handleClose}
+            className={`p-1 rounded-full transition-colors cursor-pointer ${
+              isLight ? 'text-slate-500 hover:bg-slate-100' : 'text-[#9c9b9d] hover:text-white hover:bg-white/[0.06]'
+            }`}
+            title="Close"
+          >
             <X className="w-5 h-5" />
           </button>
+          <h2 className="text-[16px] font-semibold leading-tight">New private chat</h2>
         </div>
-        
+
         {/* Search */}
-        <div className="px-3 pb-3">
-          <div className={`flex items-center px-3 py-1.5 rounded-xl border-2 ${inputBorder} ${inputBg} focus-within:border-sky-500 focus-within:bg-transparent transition-colors`}>
-            <Search className={`w-4 h-4 mr-2 ${textSub}`} />
-            <input 
-              type="text"
-              placeholder="Search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full bg-transparent focus:outline-none text-[15px]"
-            />
-          </div>
+        <div
+          className={`flex items-center gap-2.5 px-3.5 py-2 rounded-xl border mb-3.5 ${
+            isLight
+              ? 'bg-slate-50 border-blue-500'
+              : 'bg-[#252425] border-[#c82348]'
+          }`}
+        >
+          <Search className={`w-4 h-4 shrink-0 ${isLight ? 'text-slate-400' : 'text-[#8e8d8f]'}`} />
+          <input
+            autoFocus
+            type="text"
+            placeholder="Search anyone by name..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className={`w-full bg-transparent focus:outline-none text-[13.5px] ${
+              isLight ? 'text-slate-800 placeholder:text-slate-400' : 'text-white placeholder:text-[#7c7b7d]'
+            }`}
+          />
         </div>
-        
-        {/* List */}
-        <div className="flex-1 overflow-y-auto no-scrollbar py-2">
-          {contacts.map((contact, i) => (
-            <div key={contact.id} className="flex items-center px-4 py-2 hover:bg-black/5 cursor-pointer transition-colors" onClick={() => { setActiveChatId(contact.id); onClose(); }}>
-              <div className="w-12 h-12 rounded-full bg-sky-500 overflow-hidden flex items-center justify-center font-bold text-white mr-3">
-                {contact.avatar ? (
-                  <img src={contact.avatar} alt={contact.name} className="w-full h-full object-cover" />
-                ) : (
-                  contact.name.charAt(0)
-                )}
+
+        {/* New group quick action */}
+        {!search.trim() && onOpenNewGroup && (
+          <button
+            type="button"
+            onClick={() => {
+              handleClose();
+              onOpenNewGroup();
+            }}
+            className={`w-full flex items-center gap-3 px-2 py-2 rounded-xl transition-colors cursor-pointer mb-1 text-left ${
+              isLight ? 'hover:bg-slate-100' : 'hover:bg-white/[0.04]'
+            }`}
+          >
+            <div
+              className={`w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 ${
+                isLight ? 'bg-blue-500' : 'bg-[#c82348]'
+              }`}
+            >
+              <Users className="w-[18px] h-[18px]" />
+            </div>
+            <div className="min-w-0">
+              <div className={`text-[13.5px] font-semibold leading-tight ${isLight ? 'text-blue-600' : 'text-[#e84367]'}`}>
+                New group
               </div>
-              <div className="flex-1 min-w-0">
-                <h3 className="font-medium text-[15px] truncate">{contact.name}</h3>
-                <p className={`text-[13px] ${textSub}`}>
-                  {'last seen recently'}
-                </p>
+              <div className={`text-[11.5px] leading-tight mt-0.5 ${isLight ? 'text-slate-500' : 'text-[#8e8d8f]'}`}>
+                Pick people and invite them
               </div>
             </div>
-          ))}
-        </div>
-        
-        {/* Footer */}
-        <div className="flex items-center justify-between p-4 border-t border-black/10">
-          <button onClick={() => setIsAdding(true)} className="text-sky-500 font-medium hover:text-sky-600">Add Contact</button>
-          <button onClick={onClose} className="text-sky-500 font-medium hover:text-sky-600">Close</button>
+          </button>
+        )}
+
+        {/* Contacts List */}
+        <div className="max-h-[260px] overflow-y-auto no-scrollbar space-y-1">
+          {contactItems.length === 0 ? (
+            <p className={`text-center py-6 text-[13px] ${isLight ? 'text-slate-400' : 'text-[#7c7b7d]'}`}>
+              No people found
+            </p>
+          ) : (
+            contactItems.map((contact) => (
+              <button
+                key={contact.id}
+                type="button"
+                className={`w-full flex items-center gap-3 px-2 py-2 rounded-xl cursor-pointer transition-colors text-left ${
+                  isLight ? 'hover:bg-slate-100' : 'hover:bg-white/[0.04]'
+                }`}
+                onClick={() => {
+                  if (contact.chatId) {
+                    setActiveChatId(contact.chatId);
+                  } else if (contact.targetUser) {
+                    startChatWithUser(contact.targetUser);
+                  }
+                  handleClose();
+                }}
+              >
+                {contact.avatar ? (
+                  <img
+                    src={contact.avatar}
+                    alt={contact.name}
+                    className="w-9 h-9 rounded-full object-cover shrink-0"
+                  />
+                ) : (
+                  <div className="w-9 h-9 rounded-full bg-[#c82348]/80 text-white flex items-center justify-center font-semibold text-[13px] shrink-0">
+                    {contact.name.charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <span className={`font-medium text-[13.5px] truncate ${isLight ? 'text-slate-800' : 'text-white'}`}>
+                  {contact.name}
+                </span>
+              </button>
+            ))
+          )}
         </div>
       </div>
     </div>

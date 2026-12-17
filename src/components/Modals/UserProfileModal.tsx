@@ -5,6 +5,8 @@ import { useTelegram } from '../../context/TelegramContext';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { EditGroupModal } from './EditGroupModal';
+import { AddMembersModal } from './AddMembersModal';
+import { isUserOnline, formatLastSeen, useNow } from '../../lib/time';
 
 interface UserProfileModalProps {
   isOpen: boolean;
@@ -18,6 +20,7 @@ interface GroupMember {
   username?: string;
   avatar?: string;
   status?: string;
+  lastSeen?: number | string;
   role?: string;
 }
 
@@ -34,22 +37,10 @@ const knownUserProfiles: Record<string, { name: string; username?: string; avata
 };
 
 export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onClose, user }) => {
+  const now = useNow(1000);
   const { theme, globalUsers, toggleMute, leaveChat, joinChat, chats, startChatWithUser, startCall } = useTelegram();
   const { showToast } = useToast();
   const { user: authUser, updateUserProfile } = useAuth();
-  
-  const isUserOnline = (u: any) => {
-    if (!u) return false;
-    if (u.id === authUser?.id) return true;
-    if (u.lastSeen) {
-      const time = typeof u.lastSeen === 'string' ? parseInt(u.lastSeen, 10) : u.lastSeen;
-      if (!isNaN(time)) {
-        return (Date.now() - time) < 120000;
-      }
-    }
-    if (u.id === 'user_me') return true;
-    return false;
-  };
 
   
   const [selectedMemberUser, setSelectedMemberUser] = useState<User | null>(null);
@@ -79,6 +70,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
   const [isEditMode, setIsEditMode] = useState(false);
   const [activeModal, setActiveModal] = useState<'none' | 'name' | 'username' | 'channel' | 'automation' | 'color' | 'birthday' | 'bio'>('none');
   const [isEditGroupOpen, setIsEditGroupOpen] = useState(false);
+  const [isAddMembersOpen, setIsAddMembersOpen] = useState(false);
   const [editBio, setEditBio] = useState(displayUser?.bio || '');
   const [activeProfileColor, setActiveProfileColor] = useState(displayUser?.profileColor || 'bg-blue-500');
   const [activeNameColor, setActiveNameColor] = useState(displayUser?.nameColor || 'bg-yellow-500');
@@ -132,6 +124,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
           username: gUser.username,
           avatar: gUser.avatar,
           status: gUser.status || 'last seen recently',
+          lastSeen: gUser.lastSeen,
         });
         return;
       }
@@ -378,7 +371,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                   <img src={displayUser.avatar || 'https://i.pravatar.cc/150'} alt="Avatar" className="w-full h-full rounded-full object-cover" />
                 </div>
                 <h3 className={`font-medium ${activeNameColor.replace('bg-', 'text-')}`}>{displayUser.name}</h3>
-                <span className={`text-sm ${isUserOnline(displayUser) ? 'text-sky-500' : 'text-gray-400'}`}>{isUserOnline(displayUser) ? 'online' : (displayUser.status === 'service notification' ? 'service notification' : 'last seen recently')}</span>
+                <span className={`text-sm ${isUserOnline(displayUser, authUser?.id, now) ? 'text-sky-500 font-medium' : 'text-gray-400'}`}>{formatLastSeen(displayUser, authUser?.id, now)}</span>
               </div>
               
               <div className="flex flex-wrap gap-3 justify-center mb-6">
@@ -616,7 +609,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                 </div>
               </div>
               <h2 className={`text-lg font-medium mb-0.5 ${displayUser.nameColor ? displayUser.nameColor.replace('bg-', 'text-') : (displayUser.profileColor ? displayUser.profileColor.replace('bg-', 'text-') : '')}`}>{displayUser.name}</h2>
-              <p className={`text-sm ${isUserOnline(displayUser) ? 'text-sky-400' : 'text-gray-400'}`}>{isUserOnline(displayUser) ? 'online' : (displayUser.status === 'service notification' ? 'service notification' : 'last seen recently')}</p>
+              <p className={`text-sm ${isUserOnline(displayUser, authUser?.id, now) ? 'text-sky-400 font-medium' : 'text-gray-400'}`}>{formatLastSeen(displayUser, authUser?.id, now)}</p>
             </div>
 
             {/* Bio */}
@@ -752,8 +745,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
             )}
           </div>
           <h2 className="text-lg font-semibold text-white mb-0.5 text-center px-4 line-clamp-1">{displayUser.name}</h2>
-          <p className="text-xs text-sky-300 mb-3">
-            {isGroupOrChannel ? `${membersList.length} ${membersList.length === 1 ? 'member' : 'members'}` : (isUserOnline(displayUser) ? 'online' : (displayUser.status === 'service notification' ? 'service notification' : 'last seen recently'))}
+          <p className={`text-xs ${isUserOnline(displayUser, authUser?.id, now) ? 'text-sky-300 font-medium' : 'text-gray-300'} mb-3`}>
+            {isGroupOrChannel ? `${membersList.length} ${membersList.length === 1 ? 'member' : 'members'}` : formatLastSeen(displayUser, authUser?.id, now)}
           </p>
 
           {/* User Action Buttons (Call, Message, Mute) */}
@@ -906,11 +899,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                   {membersList.length} {membersList.length === 1 ? 'MEMBER' : 'MEMBERS'}
                 </span>
                 <button
-                  onClick={() => showToast("Add member wizard coming soon")}
-                  className="p-1 rounded hover:bg-black/10 text-sky-500 transition-colors flex items-center gap-1 text-xs font-semibold"
+                  type="button"
+                  onClick={() => setIsAddMembersOpen(true)}
+                  className="px-2 py-1 rounded-lg hover:bg-sky-500/15 text-sky-500 transition-colors flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
                   title="Add member"
                 >
                   <UserPlus className="w-4 h-4" />
+                  <span>Add member</span>
                 </button>
               </div>
 
@@ -931,7 +926,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                           username: member.username || member.name.toLowerCase().replace(/\s+/g, '_'),
                           avatar: member.avatar,
                           bio: member.id === authUser?.id ? authUser?.bio : 'Group member',
-                          status: isUserOnline(member) ? 'online' : (member.status === 'service notification' ? 'service notification' : 'last seen recently'),
+                          status: formatLastSeen(member as any, authUser?.id, now),
                         } as User;
                       }
                       setSelectedMemberUser(u);
@@ -950,8 +945,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                         <span className={`text-sm font-medium truncate ${isLight ? 'text-slate-800' : 'text-gray-100'}`}>
                           {member.name}
                         </span>
-                        <span className={`text-xs ${isUserOnline(member) ? 'text-sky-400 font-medium' : textSub}`}>
-                          {isUserOnline(member) ? 'online' : (member.status === 'service notification' ? 'service notification' : 'last seen recently')}
+                        <span className={`text-xs ${isUserOnline(member as any, authUser?.id, now) ? 'text-sky-400 font-medium' : textSub}`}>
+                          {formatLastSeen(member as any, authUser?.id, now)}
                         </span>
                       </div>
                     </div>
@@ -1021,6 +1016,22 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
     </div>
     {liveChat && isEditGroupOpen && (
       <EditGroupModal isOpen={isEditGroupOpen} onClose={() => setIsEditGroupOpen(false)} chat={liveChat} />
+    )}
+    {isGroupOrChannel && isAddMembersOpen && (
+      <AddMembersModal
+        isOpen={isAddMembersOpen}
+        onClose={() => setIsAddMembersOpen(false)}
+        chat={liveChat || ({
+          id: user.id,
+          name: user.name,
+          type: (user as any).type || 'group',
+          avatar: user.avatar,
+          username: user.username,
+          unreadCount: 0,
+          membersCount: (user as any).membersCount,
+          memberIds: (user as any).memberIds || [],
+        })}
+      />
     )}
     </>
   );

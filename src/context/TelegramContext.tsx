@@ -27,6 +27,8 @@ interface TelegramContextType {
   folders: ChatFolder[];
   activeFolderId: string;
   setActiveFolderId: (id: string) => void;
+  createFolder: (name: string, chatTypes: ChatType[], chatIds?: string[]) => void;
+  deleteFolder: (id: string) => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   searchInChatMode: boolean;
@@ -51,6 +53,7 @@ interface TelegramContextType {
   rewriteMessageWithAI: (text: string, style: string) => Promise<string>;
   globalUsers: Record<string, User>;
   startChatWithUser: (user: User) => void;
+  sendInviteToUsers: (chatIdOrChat: string | Chat, targetUsers: User[]) => number;
 }
 
 const REMOVED_CHAT_IDS = new Set([
@@ -95,12 +98,50 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   });
   const [stories, setStories] = useState<Story[]>(initialStories);
   const [activeStoryIndex, setActiveStoryIndex] = useState<number | null>(null);
-  const [folders] = useState<ChatFolder[]>(initialFolders);
+  const [customFolders, setCustomFolders] = useState<ChatFolder[]>(() => {
+    try {
+      const saved = localStorage.getItem('tg_custom_folders_v1');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const folders = React.useMemo(() => [...initialFolders, ...customFolders], [customFolders]);
   const [activeFolderId, setActiveFolderId] = useState<string>('all');
+
+  const createFolder = (name: string, chatTypes: ChatType[], chatIds?: string[]) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const newFolder: ChatFolder = {
+      id: `folder_${Date.now()}`,
+      name: trimmed,
+      icon: '📁',
+      ...(chatIds && chatIds.length > 0
+        ? { chatIds }
+        : { chatTypes: chatTypes.length > 0 ? chatTypes : ['private', 'group', 'channel'] }),
+    };
+    setCustomFolders(prev => {
+      const next = [...prev, newFolder];
+      localStorage.setItem('tg_custom_folders_v1', JSON.stringify(next));
+      return next;
+    });
+    setActiveFolderId(newFolder.id);
+  };
+
+  const deleteFolder = (id: string) => {
+    setCustomFolders(prev => {
+      const next = prev.filter(f => f.id !== id);
+      localStorage.setItem('tg_custom_folders_v1', JSON.stringify(next));
+      return next;
+    });
+    if (activeFolderId === id) {
+      setActiveFolderId('all');
+    }
+  };
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [searchInChatMode, setSearchInChatMode] = useState<boolean>(false);
   const [theme, setTheme] = useState<ThemeMode>(() => (localStorage.getItem('tg_theme') as ThemeMode) || 'night');
-  const [themeColor, setThemeColor] = useState<string>(() => localStorage.getItem('tg_theme_color') || '#3390ec');
+  const [themeColor, setThemeColor] = useState<string>(() => localStorage.getItem('tg_theme_color') || '#c82348');
   const [autoNightMode, setAutoNightMode] = useState<string>(() => localStorage.getItem('tg_auto_night') || 'System');
   const [chatWallpaper, setChatWallpaper] = useState<string>(() => localStorage.getItem('tg_wallpaper') || 'classic');
   const [fontSize, setFontSize] = useState<number>(15);
@@ -167,9 +208,20 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                lastChatsStr.current = str;
                setChats(prev => {
                    const savedChat = prev.find(c => c.id === 'chat_saved');
-                   const result = [...normalized];
-                   if (savedChat) result.push(savedChat);
-                   return result;
+                   const prevUnreadMap = new Map(prev.map(c => [c.id, c.unreadCount || 0]));
+                   const remoteMap = new Map(normalized.map(c => [c.id, c]));
+                   // Preserve any locally created or existing chats not in remote yet, and keep local unreadCount
+                   const merged = normalized.map(c => ({
+                     ...c,
+                     unreadCount: prevUnreadMap.get(c.id) ?? 0,
+                   }));
+                   prev.forEach(localChat => {
+                     if (localChat.id !== 'chat_saved' && !REMOVED_CHAT_IDS.has(localChat.id) && !remoteMap.has(localChat.id)) {
+                       merged.push(localChat);
+                     }
+                   });
+                   if (savedChat) merged.push(savedChat);
+                   return merged;
                });
              }
            }
@@ -201,14 +253,105 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [user]);
 
+  // Ensure any chat that has message history in `messages` exists in `chats` and keeps its lastMessage & unreadCount synced
+  useEffect(() => {
+    const currentUserId = user?.id || 'user_me';
+    const myIds = [currentUserId, 'user_me'];
+
+    setChats(prevChats => {
+      let changed = false;
+      const existingById = new Map<string, Chat>(prevChats.map(c => [c.id, c]));
+      const nextChats = [...prevChats];
+
+      (Object.entries(messages) as [string, Message[]][]).forEach(([chatId, chatMsgs]) => {
+        if (!chatMsgs || chatMsgs.length === 0 || REMOVED_CHAT_IDS.has(chatId)) return;
+        const lastMsg = chatMsgs[chatMsgs.length - 1];
+        const existingChat = existingById.get(chatId);
+        const computedUnread =
+          chatId === 'chat_saved' || chatId === activeChatId
+            ? 0
+            : chatMsgs.filter(
+                m => !m.isRead && m.senderId && !myIds.includes(m.senderId) && m.senderId !== 'system'
+              ).length;
+
+        if (existingChat) {
+          const lastMsgChanged =
+            !existingChat.lastMessage ||
+            existingChat.lastMessage.id !== lastMsg.id ||
+            existingChat.lastMessage.text !== lastMsg.text;
+          const unreadChanged = (existingChat.unreadCount || 0) !== computedUnread;
+
+          if (lastMsgChanged || unreadChanged) {
+            const idx = nextChats.findIndex(c => c.id === chatId);
+            if (idx !== -1) {
+              const updatedChat = {
+                ...existingChat,
+                lastMessage: lastMsg,
+                unreadCount: computedUnread,
+              };
+              if (lastMsgChanged && !existingChat.isPinned && idx > 0) {
+                nextChats.splice(idx, 1);
+                nextChats.unshift(updatedChat);
+              } else {
+                nextChats[idx] = updatedChat;
+              }
+              changed = true;
+            }
+          }
+          return;
+        }
+
+        // Reconstruct missing chat entry from messages & globalUsers
+        const otherMsg = chatMsgs.find(m => m.senderId && !myIds.includes(m.senderId) && m.senderId !== 'system');
+        let otherUser: User | undefined;
+
+        if (otherMsg && globalUsers[otherMsg.senderId]) {
+          otherUser = globalUsers[otherMsg.senderId];
+        } else if (chatId.startsWith('private_')) {
+          otherUser = (Object.values(globalUsers) as User[]).find(
+            u => u && u.id && !myIds.includes(u.id) && chatId.includes(u.id)
+          );
+        } else if (globalUsers[chatId]) {
+          otherUser = globalUsers[chatId];
+        }
+
+        const otherId = otherUser?.id || otherMsg?.senderId || chatId;
+        const participantIds = Array.from(new Set([currentUserId, otherId, ...chatMsgs.map(m => m.senderId).filter(id => id && id !== 'system')]));
+        const restoredName = otherUser?.name || otherMsg?.senderName || (chatId.startsWith('private_') ? 'Contact' : chatId);
+        const restoredAvatar = otherUser?.avatar || otherMsg?.senderAvatar || `https://api.dicebear.com/7.x/identicon/svg?seed=${chatId}`;
+
+        const restoredChat: Chat = {
+          id: chatId,
+          name: restoredName,
+          type: 'private',
+          avatar: restoredAvatar,
+          username: otherUser?.username,
+          unreadCount: computedUnread,
+          participantIds,
+          memberIds: participantIds,
+          folderIds: ['all', 'personal'],
+          lastMessage: lastMsg,
+        };
+
+        nextChats.unshift(restoredChat);
+        existingById.set(chatId, restoredChat);
+        changed = true;
+      });
+
+      return changed ? nextChats : prevChats;
+    });
+  }, [messages, globalUsers, user, activeChatId]);
+
   // Heartbeat
   useEffect(() => {
     if (user && isFirebaseConfigured() && db) {
-      const interval = setInterval(() => {
+      const sendHeartbeat = () => {
         setDoc(doc(db, 'telegram_clone', 'users'), { 
           [user.id]: { lastSeen: Date.now(), status: 'online' } 
         }, { merge: true }).catch(err => console.error(err));
-      }, 60000); // 1 minute
+      };
+      sendHeartbeat();
+      const interval = setInterval(sendHeartbeat, 3000); // Heartbeat every 3 seconds
       return () => clearInterval(interval);
     }
   }, [user]);
@@ -228,7 +371,9 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const cleanMessages = JSON.parse(JSON.stringify(messages));
       const cleanUser = JSON.parse(JSON.stringify(user));
 
-      const globalChats = cleanChats.filter((c: Chat) => c.id !== 'chat_saved');
+      const globalChats = cleanChats
+        .filter((c: Chat) => c.id !== 'chat_saved')
+        .map((c: Chat) => ({ ...c, unreadCount: 0 }));
       const globalMessages = { ...cleanMessages };
       const savedMessagesLocal = globalMessages['chat_saved'] || [];
       delete globalMessages['chat_saved'];
@@ -333,6 +478,17 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     }
 
+    let replyToText;
+    let replyToSenderName;
+    if (replyToId) {
+      const prevMsgs = messages[chatId] || [];
+      const replyMsg = prevMsgs.find(m => m.id === replyToId);
+      if (replyMsg) {
+        replyToText = replyMsg.text || (replyMsg.mediaType ? `[${replyMsg.mediaType.toUpperCase()}]` : 'Media');
+        replyToSenderName = replyMsg.senderName;
+      }
+    }
+
     const newMsg: Message = {
       id: `m_${Date.now()}`,
       chatId,
@@ -348,7 +504,9 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       mediaType,
       mediaUrl,
       poll,
-      replyToMessageId: replyToId
+      replyToMessageId: replyToId,
+      replyToText,
+      replyToSenderName
     };
 
     setMessages(prev => ({ ...prev, [chatId]: [...(prev[chatId] || []), newMsg] }));
@@ -453,13 +611,14 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const markChatAsRead = (chatId: string) => {
+    const myIds = [user?.id, 'user_me'].filter(Boolean) as string[];
     setMessages(prev => {
       const chatMsgs = prev[chatId];
       if (!chatMsgs) return prev;
       
       let hasChanges = false;
       const updatedMsgs = chatMsgs.map(m => {
-        if (!m.isRead && m.senderId !== user?.id) {
+        if (!m.isRead && !myIds.includes(m.senderId)) {
           hasChanges = true;
           return { ...m, isRead: true };
         }
@@ -488,19 +647,26 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const primaryUserId = user?.id || 'user_me';
     const myIds = [user?.id, 'user_me'].filter(Boolean) as string[];
 
-    let targetType: ChatType = 'group';
-    let matchedChatId = chatId;
-    let newChatName = 'Joined Group';
+    const existingTarget = chats.find(
+      c => c.id === chatId || (c.username && c.username.toLowerCase() === chatId.toLowerCase())
+    );
+    const targetType: ChatType = existingTarget ? existingTarget.type : 'group';
+    const matchedChatId = existingTarget
+      ? existingTarget.id
+      : (!chatId.startsWith('chat_') ? `chat_${Date.now()}` : chatId);
+    const newChatName = existingTarget
+      ? existingTarget.name
+      : (!chatId.startsWith('chat_') ? `@${chatId}` : 'Joined Group');
+    const alreadyMember = Boolean(
+      existingTarget?.memberIds && myIds.some(id => existingTarget.memberIds?.includes(id))
+    );
 
     setChats(prev => {
       let found = false;
       const newChats = prev.map(c => {
-        const isMatch = c.id === chatId || (c.username && c.username.toLowerCase() === chatId.toLowerCase());
+        const isMatch = c.id === chatId || c.id === matchedChatId || (c.username && c.username.toLowerCase() === chatId.toLowerCase());
         if (isMatch) {
           found = true;
-          targetType = c.type;
-          matchedChatId = c.id;
-          newChatName = c.name;
           const currentMembers = c.memberIds || [];
           const wasMember = myIds.some(id => currentMembers.includes(id));
           const cleanMembers = currentMembers.filter(id => !myIds.includes(id));
@@ -517,11 +683,8 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       if (!found) {
         const isUsername = !chatId.startsWith('chat_');
-        const newId = isUsername ? `chat_${Date.now()}` : chatId;
-        matchedChatId = newId;
-        newChatName = isUsername ? `@${chatId}` : 'Joined Group';
         const newChat: Chat = {
-          id: newId,
+          id: matchedChatId,
           name: newChatName,
           type: 'group',
           username: isUsername ? chatId : undefined,
@@ -537,25 +700,27 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return newChats;
     });
 
-    const now = new Date();
-    const timestamp = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-    const joinSystemMsg: Message = {
-      id: `m_join_${Date.now()}`,
-      chatId: matchedChatId,
-      senderId: 'system',
-      senderName: '',
-      text: (targetType as string) === 'channel' ? 'You subscribed to this channel' : 'You joined the group',
-      timestamp,
-      dateStr: 'Today',
-      isOutgoing: false,
-      isRead: true,
-      isDelivered: true,
-    };
+    if (!alreadyMember) {
+      const now = new Date();
+      const timestamp = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+      const joinSystemMsg: Message = {
+        id: `m_join_${Date.now()}`,
+        chatId: matchedChatId,
+        senderId: 'system',
+        senderName: '',
+        text: (targetType as string) === 'channel' ? 'You subscribed to this channel' : 'You joined the group',
+        timestamp,
+        dateStr: 'Today',
+        isOutgoing: false,
+        isRead: true,
+        isDelivered: true,
+      };
 
-    setMessages(prev => ({
-      ...prev,
-      [matchedChatId]: [...(prev[matchedChatId] || []), joinSystemMsg],
-    }));
+      setMessages(prev => ({
+        ...prev,
+        [matchedChatId]: [...(prev[matchedChatId] || []), joinSystemMsg],
+      }));
+    }
 
     setActiveChatIdState(matchedChatId);
     return { id: matchedChatId, name: newChatName };
@@ -605,20 +770,121 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const createNewChat = (name: string, type: ChatType, username?: string, description?: string, avatar?: string): Chat => {
     const creatorId = user?.id || 'user_me';
+    const newChatId = `chat_${Date.now()}`;
+    const baseOrigin = typeof window !== 'undefined' ? window.location.origin : '';
     const newChat: Chat = {
-      id: `chat_${Date.now()}`, name, type,
+      id: newChatId, name, type,
       avatar: avatar || `https://api.dicebear.com/7.x/identicon/svg?seed=${name}`,
       username: username || name.toLowerCase().replace(/\s+/g, '_'),
-      unreadCount: 0, membersCount: type === 'group' || type === 'channel' ? 1 : undefined,
-      memberIds: type === 'group' || type === 'channel' ? [creatorId] : undefined,
+      unreadCount: 0,
+      membersCount: type === 'group' || type === 'channel' ? 1 : undefined,
+      memberIds: type === 'group' || type === 'channel' ? [creatorId] : [creatorId, newChatId],
+      participantIds: type === 'private' || type === 'secret' ? [creatorId, newChatId] : undefined,
       creatorId,
       adminIds: [creatorId],
-      description, folderIds: ['all']
+      description,
+      inviteLink: (type === 'group' || type === 'channel') && baseOrigin ? `${baseOrigin}/?join=${newChatId}` : undefined,
+      folderIds: type === 'private' || type === 'secret' ? ['all', 'personal'] : ['all']
     };
     setChats(prev => [newChat, ...prev]);
     setMessages(prev => ({ ...prev, [newChat.id]: [] }));
     setActiveChatId(newChat.id);
     return newChat;
+  };
+
+  const sendInviteToUsers = (targetChatOrId: string | Chat, targetUsers: User[]): number => {
+    const targetChat =
+      typeof targetChatOrId === 'string'
+        ? chats.find(c => c.id === targetChatOrId)
+        : chats.find(c => c.id === targetChatOrId.id) || targetChatOrId;
+    if (!targetChat || targetUsers.length === 0) return 0;
+
+    const currentUserId = user?.id || 'user_me';
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://app.com';
+    const inviteUrl = targetChat.inviteLink && targetChat.inviteLink.includes('?join=')
+      ? targetChat.inviteLink
+      : `${origin}/?join=${targetChat.id}`;
+    const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const inviteLabel = targetChat.type === 'channel' ? 'kanaliga' : 'guruhiga';
+
+    const newMessagesByChat: Record<string, Message[]> = {};
+    const chatsToCreate: Chat[] = [];
+    const updatedLastMessageByChat: Record<string, Message> = {};
+
+    targetUsers.forEach((targetUser, idx) => {
+      if (!targetUser || !targetUser.id || targetUser.id === currentUserId) return;
+
+      const defaultDmId = `private_${currentUserId}_${targetUser.id}`;
+      const existing = chats.find(c =>
+        c.id === defaultDmId ||
+        c.id === `private_${targetUser.id}_${currentUserId}` ||
+        (c.type === 'private' && c.id !== 'chat_saved' && (
+          (c.participantIds && c.participantIds.includes(currentUserId) && c.participantIds.includes(targetUser.id)) ||
+          (c.memberIds && c.memberIds.includes(currentUserId) && c.memberIds.includes(targetUser.id)) ||
+          (c.username && targetUser.username && c.username.toLowerCase() === targetUser.username.toLowerCase()) ||
+          c.id === targetUser.id
+        ))
+      );
+
+      const dmChatId = existing ? existing.id : defaultDmId;
+      const inviteMsg: Message = {
+        id: `m_inv_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        chatId: dmChatId,
+        senderId: currentUserId,
+        senderName: user?.name || 'You',
+        senderAvatar: user?.avatar,
+        text: `${targetChat.name} ${inviteLabel} qo'shilish havolasi:\n${inviteUrl}`,
+        timestamp,
+        dateStr: 'Today',
+        isOutgoing: true,
+        isRead: false,
+        isDelivered: true,
+        inviteChatId: targetChat.id,
+        inviteChatName: targetChat.name,
+        inviteChatType: targetChat.type,
+        inviteChatAvatar: targetChat.avatar,
+        inviteChatMembersCount: targetChat.membersCount,
+      };
+
+      newMessagesByChat[dmChatId] = [...(newMessagesByChat[dmChatId] || []), inviteMsg];
+      updatedLastMessageByChat[dmChatId] = inviteMsg;
+
+      if (!existing && !chatsToCreate.some(c => c.id === dmChatId)) {
+        chatsToCreate.push({
+          id: dmChatId,
+          name: targetUser.name || targetUser.username || 'User',
+          type: 'private',
+          avatar: targetUser.avatar,
+          username: targetUser.username,
+          unreadCount: 0,
+          description: targetUser.bio || 'Say hi!',
+          participantIds: [currentUserId, targetUser.id],
+          memberIds: [currentUserId, targetUser.id],
+          folderIds: ['all', 'personal'],
+          lastMessage: inviteMsg,
+        });
+      }
+    });
+
+    const sentCount = Object.keys(updatedLastMessageByChat).length;
+    if (sentCount === 0) return 0;
+
+    setMessages(prev => {
+      const next = { ...prev };
+      Object.entries(newMessagesByChat).forEach(([cid, msgsToAdd]) => {
+        next[cid] = [...(next[cid] || []), ...msgsToAdd];
+      });
+      return next;
+    });
+
+    setChats(prev => {
+      const updated = prev.map(c =>
+        updatedLastMessageByChat[c.id] ? { ...c, lastMessage: updatedLastMessageByChat[c.id] } : c
+      );
+      return [...chatsToCreate, ...updated];
+    });
+
+    return sentCount;
   };
 
   const updateChat = (chatId: string, updates: Partial<Chat>) => {
@@ -655,9 +921,9 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   return (
     <TelegramContext.Provider value={{
       chats, activeChatId, setActiveChatId, messages, sendMessage, addReaction, votePoll, deleteMessage, pinMessage, markChatAsRead, createNewChat, updateChat, clearHistory, leaveChat, joinChat, toggleMute,
-      folders, activeFolderId, setActiveFolderId, searchQuery, setSearchQuery, searchInChatMode, setSearchInChatMode,
+      folders, activeFolderId, setActiveFolderId, createFolder, deleteFolder, searchQuery, setSearchQuery, searchInChatMode, setSearchInChatMode,
       stories, addStory, activeStoryIndex, setActiveStoryIndex, theme, setTheme, themeColor, setThemeColor, autoNightMode, setAutoNightMode, chatWallpaper, setChatWallpaper, fontSize, setFontSize,
-      activeCall, startCall, endCall, rewriteMessageWithAI, globalUsers, startChatWithUser
+      activeCall, startCall, endCall, rewriteMessageWithAI, globalUsers, startChatWithUser, sendInviteToUsers
     }}>
       {children}
     </TelegramContext.Provider>

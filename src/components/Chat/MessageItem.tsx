@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Check,
   CheckCheck,
@@ -6,14 +6,19 @@ import {
   Pause,
   Copy,
   Pin,
+  PinOff,
   Trash2,
   Reply,
   Eye,
-  Smile,
   MoreVertical,
   Volume2,
   Maximize2,
   X,
+  Link,
+  Forward,
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
 } from 'lucide-react';
 import { Message } from '../../types/telegram';
 import { useTelegram } from '../../context/TelegramContext';
@@ -32,16 +37,27 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   isHighlighted,
   onScrollToMessage,
 }) => {
-  const { addReaction, votePoll, deleteMessage, pinMessage, activeChatId, theme, globalUsers } = useTelegram();
+  const { addReaction, votePoll, deleteMessage, pinMessage, activeChatId, theme, globalUsers, chats, joinChat, setActiveChatId } = useTelegram();
   const { user } = useAuth();
   const [isPlayingVoice, setIsPlayingVoice] = useState(false);
   const [voicePlaybackSpeed, setVoicePlaybackSpeed] = useState<number>(1);
   const [showSpoiler, setShowSpoiler] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [showQuickReactions, setShowQuickReactions] = useState(false);
   const [showVideoModal, setShowVideoModal] = useState(false);
   const [videoProgress, setVideoProgress] = useState(0);
   const [showImageLightbox, setShowImageLightbox] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const handleClick = () => setContextMenu(null);
+    window.addEventListener('click', handleClick);
+    return () => window.removeEventListener('click', handleClick);
+  }, []);
+
+  const handleContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setContextMenu({ x: e.clientX, y: e.clientY });
+  };
 
   const isOutgoing = message.senderId === user?.id || (message.senderId === 'user_me');
   const isLight = theme === 'light';
@@ -68,14 +84,21 @@ export const MessageItem: React.FC<MessageItemProps> = ({
       return splitStr.map((part, i) => {
         if (i % 2 === 1) {
           const href = part.startsWith('www.') ? `http://${part}` : part;
+          const joinMatch = href.match(/[?&]join=([^&\s]+)/);
           return (
             <a
               key={i}
               href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-sky-500 hover:underline hover:text-sky-400 transition-colors"
-              onClick={(e) => e.stopPropagation()}
+              target={joinMatch ? undefined : '_blank'}
+              rel={joinMatch ? undefined : 'noopener noreferrer'}
+              className={isOutgoing && !isLight ? 'text-white underline hover:text-white/90 transition-colors cursor-pointer' : 'text-[#3898ff] hover:underline hover:text-[#5ea8ff] transition-colors cursor-pointer'}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (joinMatch && joinMatch[1]) {
+                  e.preventDefault();
+                  joinChat(decodeURIComponent(joinMatch[1]));
+                }
+              }}
             >
               {part}
             </a>
@@ -129,13 +152,23 @@ export const MessageItem: React.FC<MessageItemProps> = ({
       );
     }
 
-    return <span className="whitespace-pre-wrap leading-relaxed">{linkify(text)}</span>;
+    return <span className="whitespace-pre-wrap leading-[1.35]">{linkify(text)}</span>;
   };
+
+  const hasReactions = Boolean(message.reactions && message.reactions.length > 0);
+  const hasInviteLink = Boolean(message.inviteChatId || message.text?.match(/[?&]join=([^&\s]+)/));
+  const inlineMeta =
+    Boolean(message.text) &&
+    !hasReactions &&
+    !message.mediaType &&
+    !message.poll &&
+    !hasInviteLink;
 
   return (
     <div
       id={`message-${message.id}`}
-      className={`flex flex-col my-1 px-1 sm:px-2 group relative transition-all duration-300 rounded-2xl ${
+      onContextMenu={handleContextMenu}
+      className={`flex flex-col my-0.5 px-1 sm:px-2 group relative transition-all duration-300 rounded-2xl ${
         isOutgoing ? 'items-end' : 'items-start'
       } ${
         isHighlighted
@@ -145,52 +178,35 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           : ''
       }`}
     >
-      {/* Quick Reaction Hover Menu */}
-      {showQuickReactions && (
-        <div
-          className={`absolute -top-9 z-20 flex items-center gap-1 p-1 rounded-full border shadow-lg animate-in fade-in zoom-in-90 duration-150 ${
-            isLight ? 'bg-white border-slate-200' : 'bg-[#17212b] border-gray-700'
-          }`}
-        >
-          {['👍', '❤️', '🔥', '😂', '🤩', '🚀', '💯'].map((emoji) => (
-            <button
-              key={emoji}
-              onClick={() => {
-                if (activeChatId) addReaction(activeChatId, message.id, emoji);
-                setShowQuickReactions(false);
-              }}
-              className="text-lg hover:scale-130 transition-transform p-1 rounded-full hover:bg-slate-100 dark:hover:bg-gray-800"
-            >
-              {emoji}
-            </button>
-          ))}
-        </div>
-      )}
 
-      {/* Message Bubble Container */}
-      <div className="flex items-end gap-1.5 sm:gap-2 max-w-[90%] sm:max-w-[80%] md:max-w-[70%]">
-        {!isOutgoing && (
-          <img
-            src={globalUsers?.[message.senderId]?.avatar || message.senderAvatar || 'https://telegram.org/img/t_logo.png'}
-            alt={message.senderName}
-            className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover shrink-0 mb-1 border ${
-              isLight ? 'border-slate-200' : 'border-gray-700'
+      {/* Message Bubble Wrapper */}
+      <div className="flex items-end gap-1.5 sm:gap-2 max-w-full">
+        {/* Message Bubble Container */}
+        <div className="flex items-end gap-1.5 sm:gap-2 max-w-[85vw] sm:max-w-[75vw] md:max-w-[65vw]">
+          {!isOutgoing && (
+            <img
+              src={globalUsers?.[message.senderId]?.avatar || message.senderAvatar || 'https://telegram.org/img/t_logo.png'}
+              alt={message.senderName}
+              className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover shrink-0 mb-1 border ${
+                isLight ? 'border-slate-200' : 'border-white/10'
+              }`}
+            />
+          )}
+
+          <div
+            className={`group/bubble relative text-[13.5px] break-words ${
+              message.mediaType === 'video_note' || message.mediaType === 'image' || message.mediaType === 'sticker'
+                ? 'p-0 bg-transparent border-0 shadow-none'
+                : `px-3 py-1.5 rounded-[18px] ${
+                    isOutgoing
+                      ? (isLight
+                          ? 'bg-[#eeffde] text-slate-900 rounded-br-[4px] shadow-xs'
+                          : 'bg-[#c82348] text-white rounded-br-[4px] shadow-xs')
+                      : isLight
+                      ? 'bg-white text-slate-800 rounded-bl-[4px] shadow-xs border border-slate-200'
+                      : 'bg-[#252425] text-[#f2f1f3] rounded-bl-[4px] border border-white/[0.05] shadow-xs'
+                  }`
             }`}
-          />
-        )}
-
-        <div
-          className={`relative text-xs sm:text-sm break-words ${
-            message.mediaType === 'video_note' || message.mediaType === 'image' || message.mediaType === 'sticker'
-              ? 'p-0 bg-transparent border-0 shadow-none'
-              : `p-3 sm:p-4 rounded-2xl ${
-                  isOutgoing
-                    ? (isLight ? 'bg-[#eeffde] text-slate-900 rounded-br-none shadow-sm' : 'bg-[#2b5278] text-white rounded-br-none shadow-sm')
-                    : isLight
-                    ? 'bg-white text-slate-800 rounded-bl-none shadow-sm border border-slate-200'
-                    : 'bg-[#182533] text-gray-100 rounded-bl-none border border-gray-700/40 shadow-sm'
-                }`
-          }`}
         >
           {/* Reply To Parent Header */}
           {message.replyToText && (
@@ -208,12 +224,14 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                   }
                 }
               }}
-              className={`mb-2 p-2 rounded-lg text-xs border-l-2 cursor-pointer transition-all hover:opacity-90 active:scale-[0.98] select-none ${
+              className={`mb-2 px-2.5 py-1.5 rounded-lg text-xs border-l-2 cursor-pointer transition-all hover:opacity-90 active:scale-[0.98] select-none ${
                 isOutgoing
-                  ? 'bg-black/20 border-white/80 text-white hover:bg-black/30'
+                  ? isLight
+                    ? 'bg-emerald-500/10 border-emerald-600 text-slate-700 hover:bg-emerald-500/15'
+                    : 'bg-black/20 border-white/80 text-white hover:bg-black/30'
                   : isLight
                   ? 'bg-slate-100 border-blue-600 text-slate-700 hover:bg-slate-200/80'
-                  : 'bg-black/20 border-sky-400 text-gray-300 hover:bg-black/40'
+                  : 'bg-white/[0.05] border-[#c82348] text-gray-200 hover:bg-white/[0.08]'
               }`}
               title="Biriktirilgan xabarga o'tish"
             >
@@ -226,7 +244,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           {!isOutgoing && message.mediaType !== 'video_note' && (
             <span
               className={`text-xs font-semibold block mb-1 ${
-                isLight ? 'text-blue-600' : 'text-sky-400'
+                isLight ? 'text-blue-600' : 'text-[#ff7a98]'
               }`}
             >
               {message.senderName}
@@ -271,7 +289,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                   className="w-full h-full object-cover rounded-2xl transition-transform duration-200 group-hover:scale-[1.01]"
                 />
                 {/* Timestamp Floating Badge over image */}
-                <div className="absolute bottom-2 right-2 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded-full backdrop-blur-md border border-white/10 flex items-center gap-1 shadow-md">
+                <div className="absolute bottom-2 right-2 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded-full backdrop-blur-md border border-white/10 flex items-center gap-1 shadow-md tabular-nums">
                   <span>{message.timestamp}</span>
                   {isOutgoing && (
                     message.isRead ? (
@@ -351,8 +369,12 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                 }}
                 className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 shadow-xs transition-transform active:scale-95 ${
                   isOutgoing
-                    ? 'bg-white text-blue-600 hover:bg-slate-100'
-                    : 'bg-blue-600 text-white hover:bg-blue-500'
+                    ? isLight
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                      : 'bg-white text-[#c82348] hover:bg-slate-100'
+                    : isLight
+                    ? 'bg-blue-500 text-white hover:bg-blue-600'
+                    : 'bg-[#c82348] text-white hover:bg-[#b31e40]'
                 }`}
               >
                 {isPlayingVoice ? (
@@ -371,25 +393,37 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                       className={`flex-1 rounded-full transition-all ${
                         isPlayingVoice && i % 3 === 0
                           ? isOutgoing
-                            ? 'bg-white animate-pulse'
-                            : 'bg-blue-600 animate-pulse'
+                            ? isLight
+                              ? 'bg-emerald-600 animate-pulse'
+                              : 'bg-white animate-pulse'
+                            : 'bg-[#ff6b8b] animate-pulse'
                           : isOutgoing
-                          ? 'bg-blue-300/80'
-                          : 'bg-slate-300'
+                          ? isLight
+                            ? 'bg-emerald-500/40'
+                            : 'bg-white/60'
+                          : isLight
+                          ? 'bg-slate-300'
+                          : 'bg-white/25'
                       }`}
                       style={{ height: `${h}%` }}
                     />
                   ))}
                 </div>
                 <div
-                  className={`flex justify-between items-center text-[10px] mt-1 ${
-                    isOutgoing ? 'text-blue-100' : 'text-slate-500'
+                  className={`flex justify-between items-center text-[10px] mt-1 tabular-nums ${
+                    isOutgoing
+                      ? isLight
+                        ? 'text-slate-500'
+                        : 'text-white/75'
+                      : isLight
+                      ? 'text-slate-500'
+                      : 'text-[#8e8e93]'
                   }`}
                 >
                   <span>{message.text.includes('(') ? message.text.split('(')[1].replace(')', '') : '0:05'}</span>
                   <button
                     onClick={toggleVoiceSpeed}
-                    className="font-bold bg-black/10 px-1.5 py-0.2 rounded hover:bg-black/20"
+                    className="font-bold bg-black/15 px-1.5 py-0.2 rounded hover:bg-black/25"
                   >
                     {voicePlaybackSpeed}x
                   </button>
@@ -406,7 +440,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                   ? 'bg-black/20 border-white/20'
                   : isLight
                   ? 'bg-slate-50 border-slate-200'
-                  : 'bg-black/20 border-gray-700/50'
+                  : 'bg-white/[0.03] border-white/[0.06]'
               }`}
             >
               <h4 className="font-semibold text-sm">{message.poll.question}</h4>
@@ -431,15 +465,19 @@ export const MessageItem: React.FC<MessageItemProps> = ({
                         isVoted
                           ? isOutgoing
                             ? 'border-white bg-white/20 font-medium'
-                            : 'border-blue-600 bg-blue-50 font-medium'
-                          : 'border-slate-200 hover:border-blue-300 bg-white/50'
+                            : isLight
+                            ? 'border-blue-600 bg-blue-50 font-medium'
+                            : 'border-[#3898ff] bg-[#3898ff]/15 text-white font-medium'
+                          : isLight
+                          ? 'border-slate-200 hover:border-blue-300 bg-white/50'
+                          : 'border-white/[0.08] hover:border-[#3898ff]/50 bg-white/[0.03] text-gray-100'
                       }`}
                     >
                       <div
-                        className="absolute left-0 top-0 bottom-0 bg-blue-500/20 transition-all"
+                        className="absolute left-0 top-0 bottom-0 bg-[#3898ff]/30 transition-all"
                         style={{ width: `${percentage}%` }}
                       />
-                      <div className="relative flex justify-between items-center z-10">
+                      <div className="relative flex justify-between items-center z-10 tabular-nums">
                         <span>{opt.text}</span>
                         <span className="font-bold">{percentage}%</span>
                       </div>
@@ -450,124 +488,375 @@ export const MessageItem: React.FC<MessageItemProps> = ({
             </div>
           )}
 
-          {/* Message Text */}
-          {message.text && renderFormattedText(message.text)}
+          {/* Message Text (with compact inline meta when plain text) */}
+          {inlineMeta ? (
+            <div className="flex flex-wrap items-end gap-x-2 gap-y-0.5">
+              {message.text && renderFormattedText(message.text)}
+              <span
+                className={`inline-flex items-center gap-1 shrink-0 ml-auto tabular-nums text-[10.5px] leading-none pb-[1px] ${
+                  isOutgoing
+                    ? isLight
+                      ? 'text-slate-500'
+                      : 'text-white/75'
+                    : isLight
+                    ? 'text-slate-400'
+                    : 'text-[#8e8e93]'
+                }`}
+              >
+                {message.viewsCount && (
+                  <span className="inline-flex items-center gap-0.5 opacity-80">
+                    <Eye className="w-2.5 h-2.5" />
+                    {message.viewsCount}
+                  </span>
+                )}
+                {message.isPinned && (
+                  <span className="inline-flex items-center opacity-80" title="Pinned message">
+                    <Pin className="w-2.5 h-2.5 rotate-45 text-[#5ea8ff]" />
+                  </span>
+                )}
+                <span>{message.timestamp}</span>
+                {isOutgoing && (
+                  <span className="inline-flex items-center" title={message.isRead ? 'Read (Oqildi)' : 'Delivered'}>
+                    {message.isRead ? (
+                      <CheckCheck className={`w-3.5 h-3.5 stroke-[2.2] ${isLight ? 'text-emerald-600' : 'text-white/90'}`} />
+                    ) : (
+                      <Check className="w-3 h-3 opacity-80" />
+                    )}
+                  </span>
+                )}
+              </span>
+            </div>
+          ) : (
+            message.text && renderFormattedText(message.text)
+          )}
 
-          {/* Bottom Reactions & Meta Info */}
-          <div className="flex items-center justify-between gap-2 mt-1.5 pt-1 border-t border-black/5 text-[10px]">
-            {/* Reactions */}
-            <div className="flex items-center gap-1 flex-wrap">
-              {message.reactions?.map((r) => {
-                const hasReacted = r.users?.includes(user?.id || 'me');
-                return (
+          {/* Channel / Group Invite Card */}
+          {(() => {
+            const textJoinMatch = message.text?.match(/[?&]join=([^&\s]+)/);
+            const targetJoinId = message.inviteChatId || (textJoinMatch ? decodeURIComponent(textJoinMatch[1]) : undefined);
+            if (!targetJoinId) return null;
+
+            const liveTargetChat = chats.find(
+              (c) => c.id === targetJoinId || (c.username && c.username.toLowerCase() === targetJoinId.toLowerCase())
+            );
+            const inviteName = liveTargetChat?.name || message.inviteChatName || 'Channel';
+            const inviteType = liveTargetChat?.type || message.inviteChatType || 'channel';
+            const inviteAvatar = liveTargetChat?.avatar || message.inviteChatAvatar;
+            const inviteMembers = liveTargetChat?.membersCount ?? message.inviteChatMembersCount;
+            const myIds = [user?.id, 'user_me'].filter(Boolean) as string[];
+            const alreadyJoined = Boolean(
+              liveTargetChat?.memberIds && myIds.some((id) => liveTargetChat.memberIds?.includes(id))
+            );
+
+            return (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className={`mt-2.5 p-2.5 rounded-xl border flex flex-col gap-2.5 ${
+                  isOutgoing && !isLight
+                    ? 'bg-black/20 border-white/20'
+                    : isLight
+                    ? 'bg-slate-50 border-slate-200'
+                    : 'bg-white/[0.05] border-white/10'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-full bg-[#3898ff] overflow-hidden flex items-center justify-center text-white font-semibold shrink-0">
+                    {inviteAvatar ? (
+                      <img src={inviteAvatar} alt={inviteName} className="w-full h-full object-cover" />
+                    ) : (
+                      inviteName.charAt(0).toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-[13px] truncate">{inviteName}</div>
+                    <div
+                      className={`text-[11px] truncate ${
+                        isOutgoing && !isLight ? 'text-white/75' : isLight ? 'text-slate-500' : 'text-[#8e8e93]'
+                      }`}
+                    >
+                      {inviteType === 'channel' ? 'Channel' : 'Group'}
+                      {inviteMembers ? ` • ${inviteMembers.toLocaleString()} members` : ''}
+                    </div>
+                  </div>
+                </div>
                 <button
-                  key={r.emoji}
-                  onClick={() => {
-                    if (activeChatId) addReaction(activeChatId, message.id, r.emoji);
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (alreadyJoined && liveTargetChat) {
+                      setActiveChatId(liveTargetChat.id);
+                    } else {
+                      joinChat(targetJoinId);
+                    }
                   }}
-                  className={`px-1.5 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1 border transition-colors ${
-                    hasReacted 
-                      ? (isLight ? 'bg-blue-100 border-blue-300 text-blue-700' : 'bg-sky-500/30 border-sky-500/50 text-sky-300')
-                      : isOutgoing
-                        ? 'bg-white/20 border-white/30 text-white hover:bg-white/30'
+                  className={`w-full py-1.5 px-3 rounded-lg text-xs font-semibold uppercase tracking-wide transition-colors cursor-pointer ${
+                    alreadyJoined
+                      ? isOutgoing && !isLight
+                        ? 'bg-white/20 hover:bg-white/30 text-white'
                         : isLight
-                        ? 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
-                        : 'bg-black/20 border-white/10 text-gray-200 hover:bg-white/10'
+                        ? 'bg-slate-200 hover:bg-slate-300 text-slate-800'
+                        : 'bg-white/10 hover:bg-white/15 text-white'
+                      : isOutgoing && !isLight
+                      ? 'bg-white text-[#c82348] hover:bg-white/90'
+                      : isLight
+                      ? 'bg-blue-500 hover:bg-blue-600 text-white'
+                      : 'bg-[#c82348] hover:bg-[#b31e40] text-white'
                   }`}
                 >
-                  <span>{r.emoji}</span>
-                  <span>{r.count}</span>
+                  {alreadyJoined
+                    ? `Open ${inviteType === 'channel' ? 'Channel' : 'Group'}`
+                    : `Join ${inviteType === 'channel' ? 'Channel' : 'Group'}`}
                 </button>
-              )})}
+              </div>
+            );
+          })()}
 
-              <button
-                onClick={() => setShowQuickReactions(!showQuickReactions)}
-                className="p-1 rounded-full hover:bg-black/5 opacity-60 group-hover:opacity-100 transition-opacity"
+          {/* Bottom Reactions & Meta Info (shown when not inline) */}
+          {!inlineMeta && (
+            <div className="flex items-center justify-between gap-2 mt-1 text-[10.5px]">
+              {/* Reactions */}
+              <div className="flex items-center gap-1 flex-wrap">
+                {message.reactions?.map((r) => {
+                  const hasReacted = r.users?.includes(user?.id || 'me');
+                  return (
+                  <button
+                    key={r.emoji}
+                    onClick={() => {
+                      if (activeChatId) addReaction(activeChatId, message.id, r.emoji);
+                    }}
+                    className={`px-2 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1 border transition-colors tabular-nums ${
+                      hasReacted 
+                        ? isLight
+                          ? 'bg-blue-100 border-blue-300 text-blue-700'
+                          : isOutgoing
+                          ? 'bg-white/25 border-white/40 text-white'
+                          : 'bg-[#3898ff]/25 border-[#3898ff]/50 text-[#66b2ff]'
+                        : isOutgoing
+                          ? isLight
+                            ? 'bg-black/5 border-black/10 text-slate-700 hover:bg-black/10'
+                            : 'bg-white/20 border-white/10 text-white hover:bg-white/30'
+                          : isLight
+                          ? 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                          : 'bg-white/[0.08] border-white/[0.06] text-gray-200 hover:bg-white/[0.14]'
+                    }`}
+                  >
+                    <span>{r.emoji}</span>
+                    <span>{r.count}</span>
+                  </button>
+                )})}
+              </div>
+
+              {/* Time & Read Status */}
+              <div
+                className={`flex items-center gap-1 shrink-0 ml-auto tabular-nums ${
+                  isOutgoing
+                    ? isLight
+                      ? 'text-slate-500'
+                      : 'text-white/75'
+                    : isLight
+                    ? 'text-slate-400'
+                    : 'text-[#8e8e93]'
+                }`}
               >
-                <Smile className="w-3.5 h-3.5" />
-              </button>
-            </div>
+                {message.viewsCount && (
+                  <span className="flex items-center gap-0.5 opacity-80">
+                    <Eye className="w-3 h-3" />
+                    {message.viewsCount}
+                  </span>
+                )}
 
-            {/* Time & Read Status */}
-            <div
-              className={`flex items-center gap-1 shrink-0 ml-auto ${
-                isOutgoing ? 'text-blue-100' : 'text-slate-400'
+                {message.isPinned && (
+                  <span className="inline-flex items-center opacity-80" title="Pinned message">
+                    <Pin className="w-3 h-3 rotate-45 text-[#5ea8ff]" />
+                  </span>
+                )}
+
+                <span>{message.timestamp}</span>
+
+                {isOutgoing && (
+                  <span className="inline-flex items-center ml-0.5" title={message.isRead ? 'Read (Oqildi)' : 'Delivered'}>
+                    {message.isRead ? (
+                      <CheckCheck className={`w-3.5 h-3.5 stroke-[2.2] ${isLight ? 'text-emerald-600' : 'text-white/90'}`} />
+                    ) : (
+                      <Check className="w-3 h-3 opacity-80" />
+                    )}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+          
+          {/* Telegram-style single quick-reaction hover button */}
+          <div
+            className={`absolute top-1/2 -translate-y-1/2 ${
+              isOutgoing ? 'right-full pr-1.5' : 'left-full pl-1.5'
+            } opacity-0 group-hover/bubble:opacity-100 pointer-events-none group-hover/bubble:pointer-events-auto transition-all duration-150 z-10`}
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (activeChatId) addReaction(activeChatId, message.id, '👍');
+              }}
+              title="React with 👍"
+              className={`w-7 h-7 rounded-full flex items-center justify-center text-[15px] leading-none shadow-md border transition-transform duration-150 hover:scale-110 active:scale-95 cursor-pointer ${
+                isLight
+                  ? 'bg-white/95 hover:bg-slate-50 border-slate-200/90'
+                  : 'bg-[#1f1e20]/95 hover:bg-[#2b2a2d] border-white/[0.06]'
               }`}
             >
-              {message.viewsCount && (
-                <span className="flex items-center gap-0.5 opacity-80">
-                  <Eye className="w-3 h-3" />
-                  {message.viewsCount}
-                </span>
-              )}
-
-              <span>{message.timestamp}</span>
-
-              {isOutgoing && (
-                <span className="inline-flex items-center ml-0.5" title={message.isRead ? 'Read (Oqildi)' : 'Delivered'}>
-                  {message.isRead ? (
-                    <CheckCheck className="w-4 h-4 text-sky-200 stroke-[2.5]" />
-                  ) : (
-                    <Check className="w-3.5 h-3.5 opacity-80" />
-                  )}
-                </span>
-              )}
-            </div>
+              👍
+            </button>
           </div>
         </div>
       </div>
-
-      {/* Message Actions Menu (Appears Below Message Bubble on Hover) */}
-      <div
-        className={`opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 mt-1 px-2 py-0.5 rounded-lg text-xs shadow-xs border ${
-          isOutgoing ? 'self-end' : 'self-start'
-        } ${
-          isLight
-            ? 'bg-white/95 border-slate-200 backdrop-blur-xs text-slate-700'
-            : 'bg-[#17212b]/95 border-gray-700 backdrop-blur-xs text-gray-200'
-        }`}
-      >
-        <button
-          onClick={() => onReplyTo(message)}
-          title="Javob berish"
-          className={`flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors ${
-            isLight
-              ? 'hover:text-slate-900 hover:bg-slate-100'
-              : 'hover:text-white hover:bg-gray-800'
-          }`}
-        >
-          <Reply className="w-3 h-3" />
-          <span className="text-[11px]">Javob</span>
-        </button>
-
-        <button
-          onClick={() => {
-            if (activeChatId) pinMessage(activeChatId, message.id);
-          }}
-          title="Sanchish"
-          className={`flex items-center gap-1 px-1.5 py-0.5 rounded transition-colors ${
-            isLight
-              ? 'hover:text-slate-900 hover:bg-slate-100'
-              : 'hover:text-white hover:bg-gray-800'
-          }`}
-        >
-          <Pin className="w-3 h-3" />
-          <span className="text-[11px]">Sanchish</span>
-        </button>
-
-        {isOutgoing && (
-          <button
-            onClick={() => {
-              if (activeChatId) deleteMessage(activeChatId, message.id);
-            }}
-            title="O'chirish"
-            className="flex items-center gap-1 px-1.5 py-0.5 text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded transition-colors font-medium cursor-pointer"
-          >
-            <Trash2 className="w-3 h-3" />
-            <span className="text-[11px]">O'chirish</span>
-          </button>
-        )}
       </div>
+
+      {/* Context Menu (Right Click) */}
+      {contextMenu && (
+        <div
+          className="fixed z-50 flex flex-col items-start animate-in fade-in zoom-in-95 duration-100"
+          style={{ top: contextMenu.y, left: contextMenu.x }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Quick Reactions Bubble */}
+          <div className={`flex items-center gap-1 p-1 mb-1.5 rounded-full shadow-xl border ${
+            isLight ? 'bg-white border-slate-200' : 'bg-[#1c242f] border-gray-700/50'
+          }`}>
+            {['❤️', '👍', '👎', '🔥', '🥰', '👏', '😁', '🤔'].map((emoji) => (
+              <button
+                key={emoji}
+                onClick={() => {
+                  if (activeChatId) addReaction(activeChatId, message.id, emoji);
+                  setContextMenu(null);
+                }}
+                className="text-lg hover:scale-125 transition-transform w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-gray-700/50"
+              >
+                {emoji}
+              </button>
+            ))}
+            <div className={`w-[1px] h-5 mx-1 ${isLight ? 'bg-slate-200' : 'bg-gray-700/50'}`} />
+            <button className="w-8 h-8 flex items-center justify-center rounded-full text-gray-400 hover:bg-slate-100 dark:hover:bg-gray-700/50">
+              <ChevronDown className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Main Context Menu */}
+          <div className={`min-w-[220px] shadow-xl rounded-xl border overflow-hidden flex flex-col py-1 ${
+            isLight ? 'bg-white border-slate-200' : 'bg-[#1c242f] border-gray-700/50'
+          }`}>
+            <button
+              onClick={() => { onReplyTo(message); setContextMenu(null); }}
+              className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left ${
+                isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-gray-800 text-gray-200'
+              }`}
+            >
+              <Reply className="w-[18px] h-[18px] opacity-70" />
+              Reply
+            </button>
+            <button
+              onClick={() => { if (activeChatId) pinMessage(activeChatId, message.id); setContextMenu(null); }}
+              className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left ${
+                isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-gray-800 text-gray-200'
+              }`}
+            >
+              {message.isPinned ? (
+                <>
+                  <PinOff className="w-[18px] h-[18px] opacity-70 text-amber-500" />
+                  <span>Unpin</span>
+                </>
+              ) : (
+                <>
+                  <Pin className="w-[18px] h-[18px] opacity-70" />
+                  <span>Pin</span>
+                </>
+              )}
+            </button>
+            <button
+              onClick={() => { if (message.text) handleCopyCode(message.text); setContextMenu(null); }}
+              className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left ${
+                isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-gray-800 text-gray-200'
+              }`}
+            >
+              <Copy className="w-[18px] h-[18px] opacity-70" />
+              Copy Text
+            </button>
+            <button
+              onClick={() => { setContextMenu(null); }}
+              className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left ${
+                isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-gray-800 text-gray-200'
+              }`}
+            >
+              <Link className="w-[18px] h-[18px] opacity-70" />
+              Copy Message Link
+            </button>
+            <button
+              onClick={() => { setContextMenu(null); }}
+              className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left ${
+                isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-gray-800 text-gray-200'
+              }`}
+            >
+              <Forward className="w-[18px] h-[18px] opacity-70" />
+              Forward
+            </button>
+            <button
+              onClick={() => { setContextMenu(null); }}
+              className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left ${
+                isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-gray-800 text-gray-200'
+              }`}
+            >
+              <AlertCircle className="w-[18px] h-[18px] opacity-70" />
+              Report
+            </button>
+            <button
+              onClick={() => { setContextMenu(null); }}
+              className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left ${
+                isLight ? 'hover:bg-slate-100 text-slate-700' : 'hover:bg-gray-800 text-gray-200'
+              }`}
+            >
+              <CheckCircle2 className="w-[18px] h-[18px] opacity-70" />
+              Select
+            </button>
+
+            {message.reactions && message.reactions.length > 0 && (
+              <>
+                <div className={`h-[1px] my-1 ${isLight ? 'bg-slate-100' : 'bg-gray-700/50'}`} />
+                {message.reactions.map((reaction) => {
+                  const firstUserId = reaction.users?.[0];
+                  const firstUser = firstUserId ? globalUsers?.[firstUserId] : null;
+                  return (
+                    <div key={reaction.emoji} className={`flex items-center justify-between px-3 py-1.5 text-[14px] font-medium ${isLight ? 'hover:bg-slate-100' : 'hover:bg-gray-800'}`}>
+                       <div className="flex items-center gap-3">
+                          <span className="text-lg">{reaction.emoji}</span>
+                          <span className={isLight ? 'text-slate-700' : 'text-gray-200'}>
+                             {firstUser?.name || firstUserId || 'User'}
+                             {reaction.users && reaction.users.length > 1 ? ` and ${reaction.users.length - 1} others` : ''}
+                          </span>
+                       </div>
+                       {firstUser && (
+                          <img src={firstUser.avatar || 'https://telegram.org/img/t_logo.png'} className="w-5 h-5 rounded-full object-cover ml-2" alt="" />
+                       )}
+                    </div>
+                  );
+                })}
+              </>
+            )}
+
+            {isOutgoing && (
+              <button
+                onClick={() => {
+                  if (activeChatId) deleteMessage(activeChatId, message.id);
+                  setContextMenu(null);
+                }}
+                className={`flex items-center gap-4 px-4 py-2 text-[14px] font-medium transition-colors w-full text-left text-red-500 hover:bg-red-500/10`}
+              >
+                <Trash2 className="w-[18px] h-[18px] opacity-70" />
+                Delete
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Centered Large Circular Video Note Modal Overlay (Telegram Style) */}
       {showVideoModal && message.mediaType === 'video_note' && (

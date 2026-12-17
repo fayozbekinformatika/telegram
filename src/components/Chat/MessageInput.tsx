@@ -294,11 +294,8 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   };
 
   return (
-    <div
-      className={`relative px-4 py-1.5 border-t ${
-        isLight ? 'bg-white border-slate-200 shadow-xs' : 'bg-[#17212b] border-[#0e1621]'
-      }`}
-    >
+    <div className="relative px-3 sm:px-4 pb-3 pt-1">
+      <div className="max-w-3xl mx-auto w-full">
       {/* Hidden File Input */}
       <input
         type="file"
@@ -311,15 +308,15 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       {/* Reply-To Preview Bar */}
       {replyToMessage && (
         <div
-          className={`flex items-center justify-between px-3 py-1.5 rounded-xl mb-2 border-l-2 ${
+          className={`flex items-center justify-between px-3.5 py-2 rounded-2xl mb-2 border shadow-md ${
             isLight
-              ? 'bg-slate-100 border-blue-600'
-              : 'bg-[#0e1621] border-sky-500'
+              ? 'bg-white border-slate-200'
+              : 'bg-[#232223] border-white/[0.06]'
           }`}
         >
           <div className="text-xs min-w-0">
             <span
-              className={`font-semibold block ${isLight ? 'text-blue-600' : 'text-sky-400'}`}
+              className={`font-semibold block ${isLight ? 'text-blue-600' : 'text-[#ff6b8b]'}`}
             >
               {replyToMessage.senderName}
             </span>
@@ -329,7 +326,7 @@ export const MessageInput: React.FC<MessageInputProps> = ({
           </div>
           <button
             onClick={onCancelReply}
-            className={`p-1 ${isLight ? 'text-slate-400 hover:text-slate-700' : 'text-gray-400 hover:text-white'}`}
+            className={`p-1 ${isLight ? 'text-slate-400 hover:text-slate-700' : 'text-[#8e8d8f] hover:text-white'}`}
           >
             <X className="w-4 h-4" />
           </button>
@@ -497,24 +494,24 @@ export const MessageInput: React.FC<MessageInputProps> = ({
       {/* Voice / Circular Video Note Recording Bar */}
       {isRecording ? (
         <div
-          className={`flex items-center justify-between p-2.5 rounded-2xl border animate-pulse ${
+          className={`flex items-center justify-between p-2.5 rounded-full border shadow-lg animate-pulse ${
             recordMode === 'video'
-              ? 'bg-blue-600/10 border-blue-500/50 text-blue-500'
+              ? 'bg-[#232223] border-[#c82348]/60 text-[#ff6b8b]'
               : isLight
               ? 'bg-red-50 border-red-200 text-red-600'
-              : 'bg-[#0e1621] border-red-500/30 text-red-500'
+              : 'bg-[#232223] border-red-500/40 text-red-400'
           }`}
         >
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 pl-2">
             {recordMode === 'video' ? (
-              <div className="relative w-8 h-8 rounded-full border-2 border-blue-500 overflow-hidden flex items-center justify-center bg-blue-500/20">
-                <Video className="w-4 h-4 text-blue-500 animate-bounce" />
+              <div className="relative w-8 h-8 rounded-full border-2 border-[#c82348] overflow-hidden flex items-center justify-center bg-[#c82348]/20">
+                <Video className="w-4 h-4 text-[#ff6b8b] animate-bounce" />
               </div>
             ) : (
-              <div className="w-3 h-3 rounded-full bg-red-500 animate-ping ml-2" />
+              <div className="w-3 h-3 rounded-full bg-red-500 animate-ping" />
             )}
-            <span className="text-xs font-mono font-bold">
-              {recordMode === 'video' ? 'Recording Video Note (Кружочек)...' : 'Recording Voice Note...'} 0:0{recordingSeconds}
+            <span className="text-xs font-mono font-bold tabular-nums">
+              {recordMode === 'video' ? 'Recording Video Note...' : 'Recording Voice Note...'} 0:{recordingSeconds < 10 ? `0${recordingSeconds}` : recordingSeconds}
             </span>
           </div>
 
@@ -522,94 +519,101 @@ export const MessageInput: React.FC<MessageInputProps> = ({
             <button
               data-action="cancel"
               onClick={cancelRecording}
-              className={`text-xs px-3 py-1.5 rounded-xl ${
-                isLight ? 'text-slate-500 hover:bg-slate-200' : 'text-gray-400 hover:bg-gray-800'
+              className={`text-xs px-3 py-1.5 rounded-full ${
+                isLight ? 'text-slate-500 hover:bg-slate-200' : 'text-gray-400 hover:bg-white/[0.08]'
               }`}
             >
               Cancel
             </button>
             <button
               onClick={stopAndSendRecording}
-              className="bg-blue-600 hover:bg-blue-700 text-white p-2 rounded-xl shadow-md"
+              className="w-9 h-9 rounded-full bg-[#c82348] hover:bg-[#b31e40] text-white flex items-center justify-center shadow-xs"
             >
               <Send className="w-4 h-4" />
             </button>
           </div>
         </div>
       ) : (
-        /* Standard Message Bar */
-        <div className="flex items-center gap-1 sm:gap-2">
-          {/* Attachment Button */}
-          <button
-            onClick={() => setShowAttachmentMenu(!showAttachmentMenu)}
-            className={`p-2 rounded-full transition-colors ${
-              isLight
-                ? 'text-slate-400 hover:text-blue-600 hover:bg-slate-100'
-                : 'text-gray-400 hover:text-sky-400'
+        /* Floating Pill Message Composer */
+        <div data-tour-id="tour-composer" className="flex items-center gap-2.5">
+          <div
+            className={`flex-1 flex items-center gap-1 rounded-full px-2.5 py-1 border shadow-lg ${
+              isLight ? 'bg-white border-slate-200' : 'bg-[#232223] border-white/[0.06]'
             }`}
           >
-            <Paperclip className="w-6 h-6 p-0.5" />
-          </button>
-
-          {/* Text Input Field */}
-          <div className="flex-1 relative">
-            <input
-              type="text"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="Write a message..."
-              className={`w-full text-[15px] px-2 py-2 outline-none transition-all ${
+            {/* Attachment Button */}
+            <button
+              onClick={() => setShowAttachmentMenu(!showAttachmentMenu)}
+              className={`p-2 rounded-full transition-colors cursor-pointer ${
                 isLight
-                  ? 'bg-transparent text-slate-800 placeholder:text-slate-400'
-                  : 'bg-transparent text-white placeholder:text-gray-500'
+                  ? 'text-slate-400 hover:text-blue-600 hover:bg-slate-100'
+                  : 'text-[#8e8d8f] hover:text-white hover:bg-white/[0.06]'
               }`}
-            />
+            >
+              <Paperclip className="w-5 h-5" />
+            </button>
+
+            {/* Text Input Field */}
+            <div className="flex-1 relative">
+              <input
+                type="text"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={handleKeyDown}
+                placeholder="Message"
+                className={`w-full text-[14.5px] px-1.5 py-2 outline-none transition-all ${
+                  isLight
+                    ? 'bg-transparent text-slate-800 placeholder:text-slate-400'
+                    : 'bg-transparent text-[#f2f1f3] placeholder:text-[#7c7b7d]'
+                }`}
+              />
+            </div>
+
+            {/* Sticker / Emoji Toggle */}
+            <button
+              data-tour-id="tour-emoji"
+              onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+              className={`p-2 rounded-full transition-colors cursor-pointer ${
+                isLight ? 'text-slate-400 hover:text-slate-700 hover:bg-slate-100' : 'text-[#8e8d8f] hover:text-white hover:bg-white/[0.06]'
+              }`}
+            >
+              <Smile className="w-5 h-5" />
+            </button>
           </div>
 
-          {/* Sticker / Emoji Toggle */}
-          <button
-            onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-            className={`p-2 transition-colors ${
-              isLight ? 'text-slate-400 hover:text-slate-700' : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            <Smile className="w-6 h-6 p-0.5" />
-          </button>
-
-          {/* Send or Voice/Video Note Button */}
+          {/* Separate Circular Crimson Send / Record Button */}
           {text.trim() ? (
             <button
               onClick={handleSend}
-              className="p-2 text-blue-500 hover:text-blue-600 transition-colors"
+              className={`w-11 h-11 rounded-full text-white flex items-center justify-center transition-colors shadow-lg cursor-pointer shrink-0 ${
+                isLight ? 'bg-blue-500 hover:bg-blue-600' : 'bg-[#c82348] hover:bg-[#b31e40]'
+              }`}
             >
-              <Send className="w-6 h-6 p-0.5" />
+              <Send className="w-[18px] h-[18px]" />
             </button>
           ) : (
-            <div className="relative group flex items-center">
-              {/* Primary Telegram Record Button */}
+            <div className="relative group flex items-center shrink-0">
               <button
                 onPointerDown={handleRecordDown}
                 onPointerUp={handleRecordUp}
                 onPointerLeave={handleRecordLeave}
                 onContextMenu={(e) => e.preventDefault()}
                 title={recordMode === 'voice' ? "Ovozli xabar yozish" : "Video xabar yozish"}
-                className={`p-2 transition-colors touch-none ${
-                  isLight
-                    ? 'text-slate-500 hover:text-blue-600'
-                    : 'text-gray-400 hover:text-white'
+                className={`w-11 h-11 rounded-full text-white flex items-center justify-center transition-colors shadow-lg cursor-pointer touch-none ${
+                  isLight ? 'bg-blue-500 hover:bg-blue-600' : 'bg-[#c82348] hover:bg-[#b31e40]'
                 }`}
               >
                 {recordMode === 'voice' ? (
-                  <Mic className="w-6 h-6 p-0.5" />
+                  <Mic className="w-[18px] h-[18px]" />
                 ) : (
-                  <Video className="w-6 h-6 p-0.5" />
+                  <Video className="w-[18px] h-[18px]" />
                 )}
               </button>
             </div>
           )}
         </div>
       )}
+      </div>
     </div>
   );
 };

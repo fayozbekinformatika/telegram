@@ -4,6 +4,7 @@ import { Chat } from '../../types/telegram';
 import { useTelegram } from '../../context/TelegramContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { AddMembersModal } from './AddMembersModal';
 
 interface EditGroupModalProps {
   isOpen: boolean;
@@ -19,6 +20,7 @@ export const EditGroupModal: React.FC<EditGroupModalProps> = ({ isOpen, onClose,
   const { showToast } = useToast();
   
   const [currentPage, setCurrentPage] = useState<PageType>('main');
+  const [isAddMembersOpen, setIsAddMembersOpen] = useState(false);
   
   const [groupName, setGroupName] = useState(chat.name);
   const [description, setDescription] = useState(chat.description || '');
@@ -148,10 +150,10 @@ export const EditGroupModal: React.FC<EditGroupModalProps> = ({ isOpen, onClose,
           </div>
           <span className="text-sky-500">{chat.adminIds?.length || 1}</span>
         </button>
-        <button className={`flex items-center justify-between p-3 ${bgHover}`}>
+        <button type="button" onClick={() => setIsAddMembersOpen(true)} className={`flex items-center justify-between p-3 ${bgHover}`}>
           <div className="flex items-center gap-4">
             <Users className={`w-5 h-5 ${textSub}`} />
-            <span className={textMain}>Members</span>
+            <span className={textMain}>Members / Add members</span>
           </div>
           <span className="text-sky-500">{chat.memberIds?.length || 1}</span>
         </button>
@@ -333,6 +335,13 @@ export const EditGroupModal: React.FC<EditGroupModalProps> = ({ isOpen, onClose,
            <button onClick={currentPage === 'main' ? handleSave : () => setCurrentPage('main')} className="font-medium text-sky-500 hover:text-sky-600">Save</button>
         </div>
       </div>
+      {isAddMembersOpen && (
+        <AddMembersModal
+          isOpen={isAddMembersOpen}
+          onClose={() => setIsAddMembersOpen(false)}
+          chat={chat}
+        />
+      )}
     </div>
   );
 };
