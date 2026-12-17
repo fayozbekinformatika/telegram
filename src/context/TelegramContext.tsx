@@ -55,6 +55,8 @@ interface TelegramContextType {
   globalUsers: Record<string, User>;
   startChatWithUser: (user: User) => void;
   sendInviteToUsers: (chatIdOrChat: string | Chat, targetUsers: User[]) => number;
+  setChatTyping: (chatId: string, isTyping: boolean) => void;
+  getTypingUsers: (chatId: string, now?: number) => { userId: string; userName: string }[];
 }
 
 const REMOVED_CHAT_IDS = new Set([
@@ -150,6 +152,7 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [fontSize, setFontSize] = useState<number>(15);
   const [activeCall, setActiveCall] = useState<{ isVideo: boolean; chatName: string; avatar?: string } | null>(null);
   const [globalUsers, setGlobalUsers] = useState<Record<string, User>>({});
+  const [typingByChat, setTypingByChat] = useState<Record<string, Record<string, { userId: string; userName: string; timestamp: number }>>>({});
 
   const isInitiated = useRef(false);
   const lastMessagesStr = useRef("");
@@ -161,6 +164,7 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     let unsubChats = () => {};
     let unsubUsers = () => {};
     let unsubSavedMessages = () => {};
+    let unsubTyping = () => {};
 
     if (user && isFirebaseConfigured() && db) {
       // Save current user to global users collection
@@ -246,10 +250,16 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       }, (error) => handleFirestoreError(error, OperationType.GET, "telegram_clone/saved_messages"));
 
+      unsubTyping = onSnapshot(doc(db, 'telegram_clone', 'typing'), (docSnap) => {
+        if (docSnap.exists()) {
+          setTypingByChat(docSnap.data() as Record<string, Record<string, { userId: string; userName: string; timestamp: number }>>);
+        }
+      }, () => {});
+
       setTimeout(() => {
         if (!messagesLoaded) isInitiated.current = true;
       }, 2000);
-      return () => { unsubMessages(); unsubChats(); unsubUsers(); unsubSavedMessages(); };
+      return () => { unsubMessages(); unsubChats(); unsubUsers(); unsubSavedMessages(); unsubTyping(); };
     } else {
       isInitiated.current = true;
       return () => {};
@@ -946,12 +956,53 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  const setChatTyping = (chatId: string, isTyping: boolean) => {
+    if (!chatId || chatId === 'chat_saved') return;
+    const currentUserId = user?.id || 'user_me';
+    const entry = {
+      userId: currentUserId,
+      userName: user?.name || 'User',
+      timestamp: isTyping ? Date.now() : 0,
+    };
+
+    setTypingByChat((prev) => ({
+      ...prev,
+      [chatId]: {
+        ...(prev[chatId] || {}),
+        [currentUserId]: entry,
+      },
+    }));
+
+    if (user && isFirebaseConfigured() && db) {
+      setDoc(
+        doc(db, 'telegram_clone', 'typing'),
+        { [chatId]: { [currentUserId]: entry } },
+        { merge: true }
+      ).catch(() => {});
+    }
+  };
+
+  const getTypingUsers = (chatId: string, now: number = Date.now()) => {
+    const chatMap = typingByChat[chatId];
+    if (!chatMap) return [];
+    const myIds = [user?.id, 'user_me'].filter(Boolean) as string[];
+    const entries = Object.values(chatMap) as { userId: string; userName: string; timestamp: number }[];
+    return entries.filter(
+      (entry) =>
+        entry &&
+        entry.timestamp > 0 &&
+        now - entry.timestamp < 4500 &&
+        !myIds.includes(entry.userId)
+    );
+  };
+
   return (
     <TelegramContext.Provider value={{
       chats, activeChatId, setActiveChatId, messages, sendMessage, addReaction, votePoll, deleteMessage, editMessage, pinMessage, markChatAsRead, createNewChat, updateChat, clearHistory, leaveChat, joinChat, toggleMute,
       folders, activeFolderId, setActiveFolderId, createFolder, deleteFolder, searchQuery, setSearchQuery, searchInChatMode, setSearchInChatMode,
       stories, addStory, activeStoryIndex, setActiveStoryIndex, theme, setTheme, themeColor, setThemeColor, autoNightMode, setAutoNightMode, chatWallpaper, setChatWallpaper, fontSize, setFontSize,
-      activeCall, startCall, endCall, rewriteMessageWithAI, globalUsers, startChatWithUser, sendInviteToUsers
+      activeCall, startCall, endCall, rewriteMessageWithAI, globalUsers, startChatWithUser, sendInviteToUsers,
+      setChatTyping, getTypingUsers
     }}>
       {children}
     </TelegramContext.Provider>

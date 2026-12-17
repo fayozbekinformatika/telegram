@@ -48,7 +48,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 }) => {
   const now = useNow(1000);
   const { user: currentUser } = useAuth();
-  const { chats, activeChatId, setActiveChatId, messages, sendMessage, deleteMessage, startCall, theme, chatWallpaper, setSearchInChatMode, clearHistory, leaveChat, toggleMute, globalUsers, markChatAsRead, joinChat, pinMessage } = useTelegram();
+  const { chats, activeChatId, setActiveChatId, messages, sendMessage, deleteMessage, startCall, theme, chatWallpaper, setSearchInChatMode, clearHistory, leaveChat, toggleMute, globalUsers, markChatAsRead, joinChat, pinMessage, getTypingUsers } = useTelegram();
   const [replyToMessage, setReplyToMessage] = useState<Message | null>(null);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [forwardingMessage, setForwardingMessage] = useState<Message | null>(null);
@@ -250,17 +250,40 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 </span>
               )}
             </div>
-            {activeChat.id !== 'chat_saved' && (
-              <p className={`text-[12px] truncate ${isLight ? 'text-slate-500' : 'text-[#8e8d8f]'}`}>
-                {activeChat.type === 'group' ? (
-                  `${(activeChat.membersCount || 1).toLocaleString()} members`
-                ) : (
-                  <span className={isUserOnline(getOtherUser(activeChat.id), currentUser?.id, now) ? 'text-[#ff6b8b] font-medium' : ''}>
-                    {formatLastSeen(getOtherUser(activeChat.id), currentUser?.id, now)}
-                  </span>
-                )}
-              </p>
-            )}
+            {activeChat.id !== 'chat_saved' && (() => {
+              const typingUsers = getTypingUsers(activeChat.id, now);
+              if (typingUsers.length > 0) {
+                const typingLabel =
+                  activeChat.type === 'group'
+                    ? typingUsers.length === 1
+                      ? `${typingUsers[0].userName.split(' ')[0]} is typing`
+                      : `${typingUsers.length} people are typing`
+                    : 'typing';
+                return (
+                  <p className={`text-[12px] truncate ${isLight ? 'text-blue-500' : 'text-[#ff6b8b]'}`}>
+                    <span className="inline-flex items-baseline gap-0.5 font-medium">
+                      <span>{typingLabel}</span>
+                      <span className="inline-flex items-center gap-[2px] ml-0.5">
+                        <span className="w-[3px] h-[3px] rounded-full bg-current tg-typing-dot" style={{ animationDelay: '0ms' }} />
+                        <span className="w-[3px] h-[3px] rounded-full bg-current tg-typing-dot" style={{ animationDelay: '180ms' }} />
+                        <span className="w-[3px] h-[3px] rounded-full bg-current tg-typing-dot" style={{ animationDelay: '360ms' }} />
+                      </span>
+                    </span>
+                  </p>
+                );
+              }
+              return (
+                <p className={`text-[12px] truncate ${isLight ? 'text-slate-500' : 'text-[#8e8d8f]'}`}>
+                  {activeChat.type === 'group' ? (
+                    `${(activeChat.membersCount || 1).toLocaleString()} members`
+                  ) : (
+                    <span className={isUserOnline(getOtherUser(activeChat.id), currentUser?.id, now) ? 'text-[#ff6b8b] font-medium' : ''}>
+                      {formatLastSeen(getOtherUser(activeChat.id), currentUser?.id, now)}
+                    </span>
+                  )}
+                </p>
+              );
+            })()}
           </div>
         </div>
 

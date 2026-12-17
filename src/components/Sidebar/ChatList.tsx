@@ -13,7 +13,7 @@ interface ChatListProps {
 export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange }) => {
   const now = useNow(1000);
   const { user: currentUser } = useAuth();
-  const { chats, messages, activeChatId, setActiveChatId, searchQuery, activeFolderId, folders, theme, globalUsers, startChatWithUser, joinChat, setSearchQuery, updateChat, markChatAsRead, toggleMute } =
+  const { chats, messages, activeChatId, setActiveChatId, searchQuery, activeFolderId, folders, theme, globalUsers, startChatWithUser, joinChat, setSearchQuery, updateChat, markChatAsRead, toggleMute, getTypingUsers } =
     useTelegram();
   const isLight = theme === 'light';
   const [contextMenu, setContextMenu] = React.useState<{ x: number; y: number; chat: Chat } | null>(null);
@@ -185,6 +185,7 @@ export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange
           const isGroup = chat.type === 'group';
           const showSenderPrefix = isGroup && chat.lastMessage && chat.lastMessage.senderId !== 'system' && chat.lastMessage.senderName;
           const isOnline = chat.type === 'private' && chat.id !== 'chat_saved' && isUserOnline(otherUser, currentUser?.id, now);
+          const typingUsers = chat.id !== 'chat_saved' ? getTypingUsers(chat.id, now) : [];
 
           return (
             <div
@@ -298,28 +299,53 @@ export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange
                 </div>
 
                 <div className="flex items-center justify-between gap-2">
-                  <p
-                    className={`text-[13px] truncate leading-snug ${
-                      isSelected
-                        ? 'text-white/85'
-                        : isLight
-                        ? 'text-slate-500'
-                        : 'text-[#8e8d8f]'
-                    }`}
-                  >
-                    {chat.lastMessage ? (
-                      <>
-                        {showSenderPrefix && (
-                          <span className={isSelected ? 'text-white font-medium mr-1' : isLight ? 'text-blue-600 font-medium mr-1' : 'text-[#ff7a98] font-medium mr-1'}>
-                            {chat.lastMessage.senderName}:
-                          </span>
-                        )}
-                        {chat.lastMessage.text || (chat.lastMessage.mediaType ? `[${chat.lastMessage.mediaType}]` : '')}
-                      </>
-                    ) : (
-                      chat.description || ''
-                    )}
-                  </p>
+                  {typingUsers.length > 0 ? (
+                    <p
+                      className={`text-[13px] truncate leading-snug font-medium ${
+                        isSelected
+                          ? 'text-white/95'
+                          : isLight
+                          ? 'text-blue-500'
+                          : 'text-[#ff6b8b]'
+                      }`}
+                    >
+                      <span className="inline-flex items-baseline gap-0.5">
+                        <span>
+                          {isGroup
+                            ? `${typingUsers[0].userName.split(' ')[0]} is typing`
+                            : 'typing'}
+                        </span>
+                        <span className="inline-flex items-center gap-[2px] ml-0.5">
+                          <span className="w-[3px] h-[3px] rounded-full bg-current tg-typing-dot" style={{ animationDelay: '0ms' }} />
+                          <span className="w-[3px] h-[3px] rounded-full bg-current tg-typing-dot" style={{ animationDelay: '180ms' }} />
+                          <span className="w-[3px] h-[3px] rounded-full bg-current tg-typing-dot" style={{ animationDelay: '360ms' }} />
+                        </span>
+                      </span>
+                    </p>
+                  ) : (
+                    <p
+                      className={`text-[13px] truncate leading-snug ${
+                        isSelected
+                          ? 'text-white/85'
+                          : isLight
+                          ? 'text-slate-500'
+                          : 'text-[#8e8d8f]'
+                      }`}
+                    >
+                      {chat.lastMessage ? (
+                        <>
+                          {showSenderPrefix && (
+                            <span className={isSelected ? 'text-white font-medium mr-1' : isLight ? 'text-blue-600 font-medium mr-1' : 'text-[#ff7a98] font-medium mr-1'}>
+                              {chat.lastMessage.senderName}:
+                            </span>
+                          )}
+                          {chat.lastMessage.text || (chat.lastMessage.mediaType ? `[${chat.lastMessage.mediaType}]` : '')}
+                        </>
+                      ) : (
+                        chat.description || ''
+                      )}
+                    </p>
+                  )}
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     {chat.isPinned && (

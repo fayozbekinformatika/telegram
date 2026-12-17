@@ -35,8 +35,10 @@ export const MessageInput: React.FC<MessageInputProps> = ({
   onCancelEdit,
   onOpenCreatePoll,
 }) => {
-  const { sendMessage, editMessage, rewriteMessageWithAI, theme } = useTelegram();
+  const { sendMessage, editMessage, rewriteMessageWithAI, theme, setChatTyping } = useTelegram();
   const [text, setText] = useState('');
+  const lastTypingPingRef = useRef<number>(0);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
   const [showAIRewriteMenu, setShowAIRewriteMenu] = useState(false);
@@ -115,8 +117,42 @@ export const MessageInput: React.FC<MessageInputProps> = ({
     }
   }, [editingMessage]);
 
+  useEffect(() => {
+    return () => {
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      setChatTyping(chatId, false);
+    };
+  }, [chatId]);
+
+  const stopTypingNow = () => {
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = null;
+    }
+    lastTypingPingRef.current = 0;
+    setChatTyping(chatId, false);
+  };
+
+  const notifyTyping = (value: string) => {
+    if (!value.trim()) {
+      stopTypingNow();
+      return;
+    }
+    const nowTs = Date.now();
+    if (nowTs - lastTypingPingRef.current > 1500) {
+      lastTypingPingRef.current = nowTs;
+      setChatTyping(chatId, true);
+    }
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    typingTimeoutRef.current = setTimeout(() => {
+      lastTypingPingRef.current = 0;
+      setChatTyping(chatId, false);
+    }, 3000);
+  };
+
   const handleSend = () => {
     if (!text.trim()) return;
+    stopTypingNow();
     if (editingMessage) {
       editMessage(chatId, editingMessage.id, text.trim());
       setText('');
@@ -605,7 +641,11 @@ export const MessageInput: React.FC<MessageInputProps> = ({
               <input
                 type="text"
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setText(val);
+                  notifyTyping(val);
+                }}
                 onKeyDown={handleKeyDown}
                 placeholder="Message"
                 className={`w-full text-[14.5px] px-1.5 py-2 outline-none transition-all ${
