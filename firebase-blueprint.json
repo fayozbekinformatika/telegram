@@ -1,19 +1,44 @@
 {
   "entities": {
+    "UsersDocument": {
+      "title": "Users Document",
+      "description": "Map of user IDs to user profile and online presence fields",
+      "type": "object",
+      "properties": {}
+    },
     "ChatsDocument": {
       "title": "Chats Document",
-      "description": "A single document storing all chats for the telegram clone demo",
+      "description": "A single document storing all chats metadata",
       "type": "object",
       "properties": {
         "chats": {
           "type": "array",
-          "description": "List of all chats"
+          "description": "List of all chats (max 500)"
         }
-      }
+      },
+      "required": ["chats"]
     },
     "MessagesDocument": {
       "title": "Messages Document",
-      "description": "A single document storing all messages for the telegram clone demo",
+      "description": "Map of chat IDs to message arrays",
+      "type": "object",
+      "properties": {}
+    },
+    "SavedMessagesDocument": {
+      "title": "Saved Messages Document",
+      "description": "Private per-user saved messages document keyed by saved_messages_{uid}",
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "description": "Saved message entries owned by the user (max 2000)"
+        }
+      },
+      "required": ["messages"]
+    },
+    "TypingDocument": {
+      "title": "Typing Document",
+      "description": "Map of chat IDs to active typing indicator entries",
       "type": "object",
       "properties": {}
     },
@@ -25,17 +50,29 @@
     }
   },
   "firestore": {
+    "/telegram_clone/users": {
+      "schema": { "$ref": "#/entities/UsersDocument" },
+      "description": "Global user directory and online presence map"
+    },
     "/telegram_clone/chats": {
       "schema": { "$ref": "#/entities/ChatsDocument" },
-      "description": "Global chats document"
+      "description": "Global chats metadata document"
     },
     "/telegram_clone/messages": {
       "schema": { "$ref": "#/entities/MessagesDocument" },
-      "description": "Global messages document"
+      "description": "Global chat messages map"
+    },
+    "/telegram_clone/typing": {
+      "schema": { "$ref": "#/entities/TypingDocument" },
+      "description": "Live typing indicator state per chat"
     },
     "/telegram_clone/bans": {
       "schema": { "$ref": "#/entities/BansDocument" },
       "description": "Global banned users registry (admin write only)"
+    },
+    "/telegram_clone/{savedDocId}": {
+      "schema": { "$ref": "#/entities/SavedMessagesDocument" },
+      "description": "Per-user private saved messages (saved_messages_{uid})"
     }
   }
 }

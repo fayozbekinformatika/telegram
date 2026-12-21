@@ -471,16 +471,17 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [activeChatId, chats, user?.id, globalUsers, messages]);
 
-  // Heartbeat
+  // Heartbeat (every 10s while visible to conserve Firestore write quota)
   useEffect(() => {
     if (user && !isCurrentUserBanned && isFirebaseConfigured() && db) {
       const sendHeartbeat = () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         setDoc(doc(db, 'telegram_clone', 'users'), { 
           [user.id]: { lastSeen: Date.now(), status: 'online' } 
         }, { merge: true }).catch(() => {});
       };
       sendHeartbeat();
-      const interval = setInterval(sendHeartbeat, 3000); // Heartbeat every 3 seconds
+      const interval = setInterval(sendHeartbeat, 10000);
       return () => clearInterval(interval);
     }
   }, [user, isCurrentUserBanned]);

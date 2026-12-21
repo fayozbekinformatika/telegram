@@ -11,6 +11,10 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function isAdmin() {
       return isSignedIn()
         && request.auth.token.email_verified == true
@@ -23,6 +27,12 @@ service cloud.firestore {
         || !(request.auth.uid in get(/databases/$(database)/documents/telegram_clone/bans).data);
     }
 
+    // Connectivity probe
+    match /test/connection {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
     // Ban list: signed-in users can read to check their own ban state,
     // only verified admin can ban or unban users.
     match /telegram_clone/bans {
@@ -30,10 +40,60 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Telegram Clone rules
-    match /telegram_clone/{docId} {
-      allow read: if isSignedIn() && docId != 'bans';
-      allow write: if isSignedIn() && docId != 'bans' && isNotBanned();
+    // Users directory & presence: each signed-in user may only write their own UID key.
+    match /telegram_clone/users {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && isNotBanned()
+        && request.resource.data.keys().hasOnly([request.auth.uid]);
+      allow update: if isSignedIn()
+        && isNotBanned()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([request.auth.uid]);
+      allow delete: if false;
+    }
+
+    // Shared chats metadata
+    match /telegram_clone/chats {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn()
+        && isNotBanned()
+        && request.resource.data.keys().hasOnly(['chats'])
+        && request.resource.data.chats is list
+        && request.resource.data.chats.size() <= 500;
+      allow delete: if false;
+    }
+
+    // Shared messages map
+    match /telegram_clone/messages {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn()
+        && isNotBanned()
+        && request.resource.data is map;
+      allow delete: if false;
+    }
+
+    // Live typing indicator map
+    match /telegram_clone/typing {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn()
+        && isNotBanned()
+        && request.resource.data is map;
+      allow delete: if false;
+    }
+
+    // Per-user private saved messages (saved_messages_{uid})
+    match /telegram_clone/{savedDocId} {
+      allow read: if isSignedIn()
+        && isValidId(savedDocId)
+        && savedDocId == 'saved_messages_' + request.auth.uid;
+      allow create, update: if isSignedIn()
+        && isNotBanned()
+        && isValidId(savedDocId)
+        && savedDocId == 'saved_messages_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['messages'])
+        && request.resource.data.messages is list
+        && request.resource.data.messages.size() <= 2000;
+      allow delete: if false;
     }
   }
 }
