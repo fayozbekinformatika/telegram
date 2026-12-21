@@ -68,9 +68,11 @@ export const MessageItem: React.FC<MessageItemProps> = ({
       setShowSeenDetails(false);
     };
     window.addEventListener('click', closeMenu);
+    window.addEventListener('contextmenu', closeMenu);
     window.addEventListener('tg-close-msg-menus', closeMenu);
     return () => {
       window.removeEventListener('click', closeMenu);
+      window.removeEventListener('contextmenu', closeMenu);
       window.removeEventListener('tg-close-msg-menus', closeMenu);
     };
   }, []);
@@ -200,7 +202,6 @@ export const MessageItem: React.FC<MessageItemProps> = ({
   return (
     <div
       id={`message-${message.id}`}
-      onContextMenu={handleContextMenu}
       onClick={
         selectionMode
           ? (e) => {
@@ -239,6 +240,7 @@ export const MessageItem: React.FC<MessageItemProps> = ({
           )}
 
           <div
+            onContextMenu={handleContextMenu}
             onClick={(e) => {
               if (selectionMode) return;
               const target = e.target as HTMLElement;
