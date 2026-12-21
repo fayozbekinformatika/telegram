@@ -41,6 +41,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
   const [query, setQuery] = useState('');
   const [pendingBanUserId, setPendingBanUserId] = useState<string | null>(null);
   const [banReason, setBanReason] = useState('');
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
@@ -146,16 +147,30 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
 
   const isLight = theme === 'light';
 
-  const handleConfirmBan = (target: User) => {
-    banUser(target, banReason);
-    showToast(`${target.name || 'User'} ban qilindi`);
-    setPendingBanUserId(null);
-    setBanReason('');
+  const handleConfirmBan = async (target: User) => {
+    if (busyUserId) return;
+    setBusyUserId(target.id);
+    const result = await banUser(target, banReason);
+    setBusyUserId(null);
+    if (result.ok) {
+      showToast(`${target.name || 'User'} ban qilindi`);
+      setPendingBanUserId(null);
+      setBanReason('');
+    } else {
+      showToast(result.error || 'Ban qilishda xatolik yuz berdi');
+    }
   };
 
-  const handleUnban = (target: User, activeBan: BanRecord) => {
-    unbanUser(activeBan.userId || target.id);
-    showToast(`${target.name || 'User'} bandan chiqarildi`);
+  const handleUnban = async (target: User, activeBan: BanRecord) => {
+    if (busyUserId) return;
+    setBusyUserId(target.id);
+    const result = await unbanUser(target, activeBan);
+    setBusyUserId(null);
+    if (result.ok) {
+      showToast(`${target.name || 'User'} bandan chiqarildi`);
+    } else {
+      showToast(result.error || 'Unban qilishda xatolik yuz berdi');
+    }
   };
 
   return (
@@ -441,14 +456,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
                       {activeBan ? (
                         <button
                           type="button"
+                          disabled={busyUserId === target.id}
                           onClick={() => handleUnban(target, activeBan)}
-                          className={`px-3 py-1.5 rounded-lg text-[12px] font-medium transition-colors cursor-pointer ${
+                          className={`px-3 py-1.5 rounded-lg text-[12px] font-medium transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                             isLight
                               ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                               : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-[#4ade80] border border-emerald-500/30'
                           }`}
                         >
-                          Unban
+                          {busyUserId === target.id ? '...' : 'Unban'}
                         </button>
                       ) : !targetIsAdmin && !isSelf ? (
                         <button
@@ -530,14 +546,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({ isOpen, onClos
                         />
                         <button
                           type="button"
+                          disabled={busyUserId === target.id}
                           onClick={() => handleConfirmBan(target)}
-                          className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white shrink-0 transition-colors cursor-pointer ${
+                          className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white shrink-0 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
                             isLight
                               ? 'bg-rose-600 hover:bg-rose-700'
                               : 'bg-[#c82348] hover:bg-[#b31e40]'
                           }`}
                         >
-                          Confirm ban
+                          {busyUserId === target.id ? '...' : 'Confirm ban'}
                         </button>
                       </div>
                     </div>

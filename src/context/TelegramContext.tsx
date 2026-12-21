@@ -4,9 +4,15 @@ import { initialChats, initialMessages, initialStories, initialFolders } from '.
 import { useAuth } from './AuthContext';
 import confetti from 'canvas-confetti';
 import { db, isFirebaseConfigured } from '../lib/firebase';
-import { deleteField, doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { handleFirestoreError, OperationType } from '../lib/firebase-errors';
-import { getActiveBan, isAdminUser } from '../lib/admin';
+import { getActiveBan, isAdminUser, sanitizeBanMap } from '../lib/admin';
+import {
+  collectKnownUserIds,
+  isExactPrivateChatWithUser,
+  isUserInPrivateChat,
+  parsePrivateChatParticipants,
+} from '../lib/privateChat';
 
 interface TelegramContextType {
   chats: Chat[];
@@ -62,8 +68,8 @@ interface TelegramContextType {
   isAdmin: boolean;
   currentUserBan: BanRecord | null;
   isCurrentUserBanned: boolean;
-  banUser: (target: User, reason?: string) => void;
-  unbanUser: (userId: string) => void;
+  banUser: (target: User, reason?: string) => Promise<{ ok: boolean; error?: string }>;
+  unbanUser: (target: User | string, banRecord?: BanRecord | null) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const REMOVED_CHAT_IDS = new Set([
@@ -163,7 +169,7 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [bannedUsers, setBannedUsers] = useState<Record<string, BanRecord>>(() => {
     try {
       const saved = localStorage.getItem('tg_banned_users');
-      return saved ? (JSON.parse(saved) as Record<string, BanRecord>) : {};
+      return saved ? sanitizeBanMap(JSON.parse(saved)) : {};
     } catch {
       return {};
     }
@@ -181,6 +187,20 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [bannedUsers]);
 
+  // Keep ban state synced across tabs in the same browser as well
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key !== 'tg_banned_users') return;
+      try {
+        setBannedUsers(e.newValue ? sanitizeBanMap(JSON.parse(e.newValue)) : {});
+      } catch {
+        setBannedUsers({});
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
   const isInitiated = useRef(false);
   const lastMessagesStr = useRef("");
   const lastChatsStr = useRef("");
@@ -197,12 +217,13 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (user && isFirebaseConfigured() && db) {
       unsubBans = onSnapshot(doc(db, 'telegram_clone', 'bans'), (docSnap) => {
         if (docSnap.exists()) {
-          const data = docSnap.data() as Record<string, BanRecord>;
-          setBannedUsers(data || {});
+          setBannedUsers(sanitizeBanMap(docSnap.data()));
         } else {
           setBannedUsers({});
         }
-      }, () => {});
+      }, (err) => {
+        console.warn('Unable to subscribe to bans document:', err?.message || err);
+      });
 
       // Save current user to global users collection
       setDoc(doc(db, 'telegram_clone', 'users'), { [user.id]: user }, { merge: true }).catch(() => {});
@@ -243,6 +264,17 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                if (c.type === 'group') {
                  if (!c.memberIds || !Array.isArray(c.memberIds)) {
                    return { ...c, memberIds: [] };
+                 }
+               }
+               if (c.type === 'private' && c.id.startsWith('private_')) {
+                 const knownIds = collectKnownUserIds(globalUsers, user.id, undefined, c);
+                 const pair = parsePrivateChatParticipants(c.id, knownIds);
+                 if (pair) {
+                   return {
+                     ...c,
+                     participantIds: [pair[0], pair[1]],
+                     memberIds: [pair[0], pair[1]],
+                   };
                  }
                }
                return c;
@@ -303,7 +335,8 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [user]);
 
-  // Ensure any chat that has message history in `messages` exists in `chats` and keeps its lastMessage & unreadCount synced
+  // Ensure any chat that belongs to the current user exists in `chats` and keeps its
+  // exact two participants, lastMessage & unreadCount synced without leaking other users' DMs.
   useEffect(() => {
     const currentUserId = user?.id || 'user_me';
     const myIds = [currentUserId, 'user_me'];
@@ -311,7 +344,33 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setChats(prevChats => {
       let changed = false;
       const existingById = new Map<string, Chat>(prevChats.map(c => [c.id, c]));
-      const nextChats = [...prevChats];
+      const nextChats = prevChats.map((c) => {
+        if (c.type === 'private' && c.id.startsWith('private_')) {
+          const knownIds = collectKnownUserIds(globalUsers, currentUserId, messages[c.id], c);
+          const pair = parsePrivateChatParticipants(c.id, knownIds);
+          if (pair) {
+            const pSame =
+              c.participantIds?.length === 2 &&
+              c.participantIds.includes(pair[0]) &&
+              c.participantIds.includes(pair[1]);
+            const mSame =
+              c.memberIds?.length === 2 &&
+              c.memberIds.includes(pair[0]) &&
+              c.memberIds.includes(pair[1]);
+            if (!pSame || !mSame) {
+              changed = true;
+              const healed: Chat = {
+                ...c,
+                participantIds: [pair[0], pair[1]],
+                memberIds: [pair[0], pair[1]],
+              };
+              existingById.set(c.id, healed);
+              return healed;
+            }
+          }
+        }
+        return c;
+      });
 
       (Object.entries(messages) as [string, Message[]][]).forEach(([chatId, chatMsgs]) => {
         if (!chatMsgs || chatMsgs.length === 0 || REMOVED_CHAT_IDS.has(chatId)) return;
@@ -351,24 +410,35 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           return;
         }
 
-        // Reconstruct missing chat entry from messages & globalUsers
-        const otherMsg = chatMsgs.find(m => m.senderId && !myIds.includes(m.senderId) && m.senderId !== 'system');
-        let otherUser: User | undefined;
+        // Only reconstruct missing private chats that strictly belong to the current user
+        const knownIds = collectKnownUserIds(globalUsers, currentUserId, chatMsgs);
+        const parsedPair = parsePrivateChatParticipants(chatId, knownIds);
 
-        if (otherMsg && globalUsers[otherMsg.senderId]) {
-          otherUser = globalUsers[otherMsg.senderId];
-        } else if (chatId.startsWith('private_')) {
-          otherUser = (Object.values(globalUsers) as User[]).find(
-            u => u && u.id && !myIds.includes(u.id) && chatId.includes(u.id)
-          );
-        } else if (globalUsers[chatId]) {
-          otherUser = globalUsers[chatId];
+        if (chatId.startsWith('private_') && parsedPair) {
+          if (parsedPair[0] !== currentUserId && parsedPair[1] !== currentUserId) {
+            return; // Belongs to two other users — never inject currentUserId!
+          }
+        } else if (chatId !== 'chat_saved') {
+          const senderIds = chatMsgs
+            .map(m => m.senderId)
+            .filter(id => id && id !== 'system');
+          if (senderIds.length > 0 && !senderIds.includes(currentUserId) && chatId !== currentUserId) {
+            return;
+          }
         }
 
-        const otherId = otherUser?.id || otherMsg?.senderId || chatId;
-        const participantIds = Array.from(new Set([currentUserId, otherId, ...chatMsgs.map(m => m.senderId).filter(id => id && id !== 'system')]));
-        const restoredName = otherUser?.name || otherMsg?.senderName || (chatId.startsWith('private_') ? 'Contact' : chatId);
-        const restoredAvatar = otherUser?.avatar || otherMsg?.senderAvatar || `https://api.dicebear.com/7.x/identicon/svg?seed=${chatId}`;
+        const otherId = parsedPair
+          ? (parsedPair[0] === currentUserId ? parsedPair[1] : parsedPair[0])
+          : (chatMsgs.find(m => m.senderId && !myIds.includes(m.senderId) && m.senderId !== 'system')?.senderId || chatId);
+
+        const otherMsg = chatMsgs.find(m => m.senderId === otherId);
+        const otherUser = globalUsers[otherId];
+        const participantIds = parsedPair
+          ? [parsedPair[0], parsedPair[1]]
+          : Array.from(new Set([currentUserId, otherId])).filter(Boolean);
+
+        const restoredName = otherUser?.name || otherMsg?.senderName || (chatId.startsWith('private_') ? 'User' : chatId);
+        const restoredAvatar = otherUser?.avatar || otherMsg?.senderAvatar || `https://api.dicebear.com/7.x/identicon/svg?seed=${otherId}`;
 
         const restoredChat: Chat = {
           id: chatId,
@@ -391,6 +461,15 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return changed ? nextChats : prevChats;
     });
   }, [messages, globalUsers, user, activeChatId]);
+
+  // If activeChatId points to another pair's private chat (e.g. from stale state), reset to Saved Messages
+  useEffect(() => {
+    if (!user?.id || !activeChatId || activeChatId === 'chat_saved') return;
+    const active = chats.find((c) => c.id === activeChatId);
+    if (active && active.type === 'private' && !isUserInPrivateChat(active, user.id, globalUsers, messages[active.id])) {
+      setActiveChatIdState('chat_saved');
+    }
+  }, [activeChatId, chats, user?.id, globalUsers, messages]);
 
   // Heartbeat
   useEffect(() => {
@@ -454,18 +533,11 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const startChatWithUser = (targetUser: User) => {
     const currentUserId = user?.id || 'user_me';
     const chatId = `private_${currentUserId}_${targetUser.id}`;
-    
-    const existing = chats.find(c => 
-      c.id === chatId || 
-      c.id === `private_${targetUser.id}_${currentUserId}` ||
-      (c.type === 'private' && (
-        (c.participantIds && c.participantIds.includes(currentUserId) && c.participantIds.includes(targetUser.id)) ||
-        (c.memberIds && c.memberIds.includes(currentUserId) && c.memberIds.includes(targetUser.id)) ||
-        (c.username && targetUser.username && c.username.toLowerCase() === targetUser.username.toLowerCase()) ||
-        c.id === targetUser.id
-      ))
+
+    const existing = chats.find((c) =>
+      isExactPrivateChatWithUser(c, currentUserId, targetUser, globalUsers)
     );
-    
+
     if (existing) {
       setActiveChatId(existing.id);
       setSearchQuery('');
@@ -496,14 +568,26 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const currentUserId = user?.id || 'user_me';
     let targetChat = chats.find(c => c.id === chatId);
 
-    if (!targetChat) {
-      let targetUser = globalUsers[chatId];
-      if (!targetUser) {
-        targetUser = (Object.values(globalUsers) as User[]).find(u => chatId.includes(u.id));
+    if (targetChat && targetChat.type === 'private' && targetChat.id !== 'chat_saved') {
+      if (!isUserInPrivateChat(targetChat, currentUserId, globalUsers, messages[chatId])) {
+        return; // Prevent posting into another pair's private chat
       }
+    }
+
+    if (!targetChat) {
+      const knownIds = collectKnownUserIds(globalUsers, currentUserId, messages[chatId]);
+      const parsedPair = parsePrivateChatParticipants(chatId, knownIds);
+      if (parsedPair && parsedPair[0] !== currentUserId && parsedPair[1] !== currentUserId) {
+        return; // Prevent creating/posting into another pair's private chat
+      }
+      const peerId = parsedPair
+        ? (parsedPair[0] === currentUserId ? parsedPair[1] : parsedPair[0])
+        : chatId;
+      const targetUser = globalUsers[peerId];
       const chatName = targetUser ? targetUser.name : 'User';
-      const avatar = targetUser ? targetUser.avatar : `https://api.dicebear.com/7.x/identicon/svg?seed=${chatId}`;
+      const avatar = targetUser ? targetUser.avatar : `https://api.dicebear.com/7.x/identicon/svg?seed=${peerId}`;
       const username = targetUser ? targetUser.username : undefined;
+      const participantIds = parsedPair ? [parsedPair[0], parsedPair[1]] : [currentUserId, peerId];
 
       targetChat = {
         id: chatId,
@@ -512,8 +596,8 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         avatar,
         username,
         unreadCount: 0,
-        participantIds: [currentUserId, chatId],
-        memberIds: [currentUserId, chatId],
+        participantIds,
+        memberIds: participantIds,
         folderIds: ['all', 'personal']
       };
     }
@@ -891,15 +975,8 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!targetUser || !targetUser.id || targetUser.id === currentUserId) return;
 
       const defaultDmId = `private_${currentUserId}_${targetUser.id}`;
-      const existing = chats.find(c =>
-        c.id === defaultDmId ||
-        c.id === `private_${targetUser.id}_${currentUserId}` ||
-        (c.type === 'private' && c.id !== 'chat_saved' && (
-          (c.participantIds && c.participantIds.includes(currentUserId) && c.participantIds.includes(targetUser.id)) ||
-          (c.memberIds && c.memberIds.includes(currentUserId) && c.memberIds.includes(targetUser.id)) ||
-          (c.username && targetUser.username && c.username.toLowerCase() === targetUser.username.toLowerCase()) ||
-          c.id === targetUser.id
-        ))
+      const existing = chats.find((c) =>
+        isExactPrivateChatWithUser(c, currentUserId, targetUser, globalUsers)
       );
 
       const dmChatId = existing ? existing.id : defaultDmId;
@@ -1034,9 +1111,13 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
   };
 
-  const banUser = (target: User, reason?: string) => {
-    if (!isAdmin || !user || !target?.id) return;
-    if (target.id === user.id || isAdminUser(target)) return;
+  const banUser = async (target: User, reason?: string): Promise<{ ok: boolean; error?: string }> => {
+    if (!isAdmin || !user || !target?.id) {
+      return { ok: false, error: 'Ruxsat yo‘q' };
+    }
+    if (target.id === user.id || isAdminUser(target)) {
+      return { ok: false, error: 'Adminni ban qilib bo‘lmaydi' };
+    }
 
     const cleanReason = (reason || '').trim().slice(0, 200) || 'Qoidalarni buzgani uchun';
     const record: BanRecord = {
@@ -1050,48 +1131,104 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       bannedBy: user.email || user.name || user.id,
     };
 
-    setBannedUsers((prev) => ({
-      ...prev,
+    const previousSnapshot = { ...bannedUsers };
+    const nextMap: Record<string, BanRecord> = {
+      ...previousSnapshot,
       [target.id]: record,
-    }));
+    };
+    setBannedUsers(nextMap);
 
     if (isFirebaseConfigured() && db) {
-      setDoc(doc(db, 'telegram_clone', 'bans'), { [target.id]: record }, { merge: true }).catch((err) => {
+      try {
+        const bansRef = doc(db, 'telegram_clone', 'bans');
+        await setDoc(bansRef, nextMap);
+      } catch (err: any) {
         console.error('Failed to persist ban:', err);
-      });
+        setBannedUsers(previousSnapshot);
+        return { ok: false, error: err?.code === 'permission-denied' ? 'Baza ruxsati berilmagan' : 'Ban saqlanmadi' };
+      }
     }
+
+    return { ok: true };
   };
 
-  const unbanUser = (userId: string) => {
-    if (!isAdmin || !userId) return;
+  const unbanUser = async (
+    target: User | string,
+    banRecord?: BanRecord | null
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!isAdmin) {
+      return { ok: false, error: 'Ruxsat yo‘q' };
+    }
 
-    const targetRecord = bannedUsers[userId];
-    const targetEmail = targetRecord?.email?.trim().toLowerCase();
-    const keysToRemove = new Set<string>([userId]);
+    const targetId = typeof target === 'string' ? target : target?.id;
+    const targetEmailFromObj = typeof target === 'string' ? undefined : target?.email;
+    const idsToRemove = new Set<string>(
+      [targetId, banRecord?.userId].filter(Boolean) as string[]
+    );
+    const emailsToRemove = new Set<string>(
+      [targetEmailFromObj, banRecord?.email]
+        .filter((e): e is string => Boolean(e && e.trim()))
+        .map((e) => e.trim().toLowerCase())
+    );
 
-    if (targetEmail) {
-      (Object.entries(bannedUsers) as [string, BanRecord][]).forEach(([key, rec]) => {
-        if (rec?.email && rec.email.trim().toLowerCase() === targetEmail) {
-          keysToRemove.add(key);
+    const shouldRemove = (key: string, rec: BanRecord): boolean => {
+      if (idsToRemove.has(key) || (rec?.userId && idsToRemove.has(rec.userId))) {
+        return true;
+      }
+      const recEmail = rec?.email?.trim().toLowerCase();
+      if (recEmail && emailsToRemove.has(recEmail)) {
+        return true;
+      }
+      return false;
+    };
+
+    const filterMap = (source: Record<string, BanRecord>): Record<string, BanRecord> => {
+      // Collect any matching emails found under target keys before filtering
+      Object.entries(source).forEach(([key, rec]) => {
+        if (shouldRemove(key, rec) && rec?.email?.trim()) {
+          emailsToRemove.add(rec.email.trim().toLowerCase());
+        }
+        if (shouldRemove(key, rec) && rec?.userId) {
+          idsToRemove.add(rec.userId);
         }
       });
-    }
 
-    setBannedUsers((prev) => {
-      const next = { ...prev };
-      keysToRemove.forEach((k) => delete next[k]);
-      return next;
-    });
+      const cleaned: Record<string, BanRecord> = {};
+      Object.entries(source).forEach(([key, rec]) => {
+        if (!shouldRemove(key, rec)) {
+          cleaned[key] = rec;
+        }
+      });
+      return cleaned;
+    };
+
+    const previousSnapshot = { ...bannedUsers };
+    const optimisticNext = filterMap(previousSnapshot);
+    setBannedUsers(optimisticNext);
 
     if (isFirebaseConfigured() && db) {
-      const patch: Record<string, ReturnType<typeof deleteField>> = {};
-      keysToRemove.forEach((k) => {
-        patch[k] = deleteField();
-      });
-      setDoc(doc(db, 'telegram_clone', 'bans'), patch, { merge: true }).catch((err) => {
+      try {
+        const bansRef = doc(db, 'telegram_clone', 'bans');
+        const freshSnap = await getDoc(bansRef);
+        const remoteMap = freshSnap.exists() ? sanitizeBanMap(freshSnap.data()) : {};
+        const mergedClean = filterMap(remoteMap);
+
+        await setDoc(bansRef, mergedClean);
+        setBannedUsers(mergedClean);
+      } catch (err: any) {
         console.error('Failed to remove ban:', err);
-      });
+        setBannedUsers(previousSnapshot);
+        return {
+          ok: false,
+          error:
+            err?.code === 'permission-denied'
+              ? 'Baza ruxsati berilmagan (Firestore rules tekshiring)'
+              : 'Unban saqlanmadi, qayta urinib ko‘ring',
+        };
+      }
     }
+
+    return { ok: true };
   };
 
   return (

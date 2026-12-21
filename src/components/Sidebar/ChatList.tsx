@@ -4,6 +4,11 @@ import { useTelegram } from '../../context/TelegramContext';
 import { useAuth } from '../../context/AuthContext';
 import { Chat, User } from '../../types/telegram';
 import { useNow, isUserOnline } from '../../lib/time';
+import {
+  getPrivateChatPeer,
+  isExactPrivateChatWithUser,
+  isUserInPrivateChat,
+} from '../../lib/privateChat';
 
 interface ChatListProps {
   scrollRef?: React.RefObject<HTMLDivElement | null>;
@@ -34,19 +39,8 @@ export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange
     if (chat.type === 'channel') return false;
     if (chat.type === 'private' || chat.type === 'secret') {
       if (chat.id === 'chat_saved') return !chat.isArchived && (activeFolderId === 'all' || activeFolderId === 'personal');
-      const hasMyId =
-        (chat.participantIds && chat.participantIds.length > 0 && myIds.some(id => chat.participantIds?.includes(id))) ||
-        (chat.memberIds && chat.memberIds.length > 0 && myIds.some(id => chat.memberIds?.includes(id))) ||
-        (chat.creatorId && myIds.includes(chat.creatorId)) ||
-        myIds.some(id => chat.id.includes(id));
-
-      // Keep chat if it belongs to current user OR has no strict participant restriction OR was created as a contact
-      if (!hasMyId && chat.participantIds && chat.participantIds.length > 0) {
-        // Check if none of the participants are real logged-in users other than 'user_me'
-        const onlyDefaultUser = chat.participantIds.some(id => id === 'user_me');
-        if (!onlyDefaultUser) {
-          return false;
-        }
+      if (!isUserInPrivateChat(chat, currentUser?.id, globalUsers, messages?.[chat.id])) {
+        return false;
       }
     } else if (chat.type === 'group') {
       if (chat.memberIds && chat.memberIds.length > 0 && !myIds.some(id => chat.memberIds?.includes(id))) {
@@ -55,17 +49,10 @@ export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange
     }
 
     // Search query filter
-    const otherUserForSearch = (() => {
-      if (chat.participantIds) {
-        const otherId = chat.participantIds.find(id => !myIds.includes(id));
-        if (otherId && globalUsers?.[otherId]) return globalUsers[otherId];
-      }
-      if (chat.memberIds) {
-        const otherId = chat.memberIds.find(id => !myIds.includes(id));
-        if (otherId && globalUsers?.[otherId]) return globalUsers[otherId];
-      }
-      return null;
-    })();
+    const otherUserForSearch =
+      chat.type === 'private'
+        ? getPrivateChatPeer(chat, messages?.[chat.id], currentUser, globalUsers)
+        : null;
     const effectiveName = chat.type === 'private' ? (otherUserForSearch?.name || chat.name) : chat.name;
     const effectiveUsername = chat.type === 'private' ? (otherUserForSearch?.username || chat.username) : chat.username;
 
@@ -100,19 +87,14 @@ export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange
   };
 
   const searchGlobalUsers = React.useMemo(() => {
-    if (!searchQuery.trim()) return [];
+    if (!searchQuery.trim() || !currentUser?.id) return [];
     return (Object.values(globalUsers) as User[]).filter(u => {
-      if (myIds.includes(u.id)) return false;
-      if (chats.some(c => c.type === 'private' && (
-        c.participantIds?.includes(u.id) ||
-        c.memberIds?.includes(u.id) ||
-        c.id.includes(u.id) ||
-        (c.username && u.username && c.username.toLowerCase() === u.username.toLowerCase())
-      ))) return false;
+      if (!u || !u.id || myIds.includes(u.id)) return false;
+      if (chats.some(c => isExactPrivateChatWithUser(c, currentUser.id, u, globalUsers))) return false;
       const term = searchQuery.toLowerCase();
       return u.name.toLowerCase().includes(term) || u.username?.toLowerCase().includes(term);
     });
-  }, [searchQuery, globalUsers, chats, myIds]);
+  }, [searchQuery, globalUsers, chats, myIds, currentUser?.id]);
 
   const searchGlobalGroups = React.useMemo(() => {
     if (!searchQuery.trim()) return [];
@@ -126,26 +108,7 @@ export const ChatList: React.FC<ChatListProps> = ({ scrollRef, onScrollTopChange
 
   const getOtherUser = (chatId: string) => {
     const chat = chats.find(c => c.id === chatId);
-    if (chat?.participantIds) {
-      const otherId = chat.participantIds.find(id => !myIds.includes(id));
-      if (otherId && globalUsers?.[otherId]) return globalUsers[otherId];
-    }
-    if (chat?.memberIds) {
-      const otherId = chat.memberIds.find(id => !myIds.includes(id));
-      if (otherId && globalUsers?.[otherId]) return globalUsers[otherId];
-    }
-    if (chatId.startsWith('private_')) {
-      const otherUser = (Object.values(globalUsers) as User[]).find(
-        u => !myIds.includes(u.id) && chatId.includes(u.id)
-      );
-      if (otherUser) return otherUser;
-    }
-    const chatMsgs = messages?.[chatId] || [];
-    const otherMsg = chatMsgs.find(m => m.senderId && !myIds.includes(m.senderId) && m.senderId !== 'system');
-    if (otherMsg && globalUsers?.[otherMsg.senderId]) {
-      return globalUsers[otherMsg.senderId];
-    }
-    return null;
+    return getPrivateChatPeer(chat, messages?.[chatId], currentUser, globalUsers);
   };
 
   const sortedChats = React.useMemo(() => {

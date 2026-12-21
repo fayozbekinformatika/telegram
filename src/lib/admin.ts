@@ -7,6 +7,23 @@ export function isAdminUser(user?: User | null): boolean {
   return user.email.trim().toLowerCase() === ADMIN_EMAIL;
 }
 
+export function isValidBanRecord(value: unknown): value is BanRecord {
+  if (!value || typeof value !== 'object') return false;
+  const rec = value as Partial<BanRecord>;
+  return typeof rec.bannedAt === 'number' && rec.bannedAt > 0;
+}
+
+export function sanitizeBanMap(raw: unknown): Record<string, BanRecord> {
+  if (!raw || typeof raw !== 'object') return {};
+  const result: Record<string, BanRecord> = {};
+  Object.entries(raw as Record<string, unknown>).forEach(([key, val]) => {
+    if (isValidBanRecord(val)) {
+      result[key] = { ...val, userId: val.userId || key };
+    }
+  });
+  return result;
+}
+
 export function getActiveBan(
   user: User | null | undefined,
   bannedUsers: Record<string, BanRecord>
@@ -14,12 +31,20 @@ export function getActiveBan(
   if (!user || isAdminUser(user)) return null;
 
   const directMatch = bannedUsers[user.id];
-  if (directMatch) return directMatch;
+  if (isValidBanRecord(directMatch)) return directMatch;
+
+  const byUserId = Object.values(bannedUsers).find(
+    (record) => isValidBanRecord(record) && record.userId === user.id
+  );
+  if (byUserId) return byUserId;
 
   const normalizedEmail = user.email?.trim().toLowerCase();
   if (normalizedEmail) {
     const emailMatch = Object.values(bannedUsers).find(
-      (record) => record?.email && record.email.trim().toLowerCase() === normalizedEmail
+      (record) =>
+        isValidBanRecord(record) &&
+        record.email &&
+        record.email.trim().toLowerCase() === normalizedEmail
     );
     if (emailMatch) return emailMatch;
   }

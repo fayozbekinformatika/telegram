@@ -4,6 +4,7 @@ import { useTelegram } from '../../context/TelegramContext';
 import { useAuth } from '../../context/AuthContext';
 import { User } from '../../types/telegram';
 import { useNow, isUserOnline } from '../../lib/time';
+import { getPrivateChatPeer, isUserInPrivateChat } from '../../lib/privateChat';
 
 interface ContactsModalProps {
   isOpen: boolean;
@@ -32,23 +33,14 @@ export const ContactsModal: React.FC<ContactsModalProps> = ({ isOpen, onClose, o
     const seenUserIds = new Set<string>();
 
     chats
-      .filter((chat) => chat.type === 'private' && chat.id !== 'chat_saved')
+      .filter(
+        (chat) =>
+          chat.type === 'private' &&
+          chat.id !== 'chat_saved' &&
+          isUserInPrivateChat(chat, currentUser?.id, globalUsers)
+      )
       .forEach((chat) => {
-        const targetUser =
-          (chat.participantIds
-            ? (Object.values(globalUsers || {}) as User[]).find(
-                (u) => chat.participantIds?.includes(u.id) && !myIds.includes(u.id)
-              )
-            : null) ||
-          (chat.memberIds
-            ? (Object.values(globalUsers || {}) as User[]).find(
-                (u) => chat.memberIds?.includes(u.id) && !myIds.includes(u.id)
-              )
-            : null) ||
-          (Object.values(globalUsers || {}) as User[]).find(
-            (u) => !myIds.includes(u.id) && chat.id.includes(u.id)
-          ) ||
-          null;
+        const targetUser = getPrivateChatPeer(chat, null, currentUser, globalUsers);
 
         if (targetUser) {
           seenUserIds.add(targetUser.id);

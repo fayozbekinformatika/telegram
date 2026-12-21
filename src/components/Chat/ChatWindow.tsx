@@ -1,4 +1,5 @@
 import { isUserOnline, formatLastSeen, useNow } from "../../lib/time";
+import { getPrivateChatPeer } from "../../lib/privateChat";
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Phone,
@@ -89,21 +90,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
   const getOtherUser = (chatId: string) => {
     const chat = chats.find(c => c.id === chatId);
-    if (chat?.participantIds) {
-      const otherId = chat.participantIds.find(id => !myIds.includes(id));
-      if (otherId && globalUsers?.[otherId]) return globalUsers[otherId];
-    }
-    if (chat?.memberIds) {
-      const otherId = chat.memberIds.find(id => !myIds.includes(id));
-      if (otherId && globalUsers?.[otherId]) return globalUsers[otherId];
-    }
-    if (chatId.startsWith('private_')) {
-      const otherUser = (Object.values(globalUsers) as User[]).find(
-        u => !myIds.includes(u.id) && chatId.includes(u.id)
-      );
-      if (otherUser) return otherUser;
-    }
-    return null;
+    return getPrivateChatPeer(chat, messages?.[chatId], currentUser, globalUsers);
   };
 
 
