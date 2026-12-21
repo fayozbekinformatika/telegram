@@ -139,4 +139,15 @@ export interface StickerPack {
   stickers: { id: string; url: string; emoji: string }[];
 }
 
+export interface BanRecord {
+  userId: string;
+  name: string;
+  email?: string;
+  username?: string;
+  avatar?: string;
+  reason: string;
+  bannedAt: number;
+  bannedBy: string;
+}
+
 export type ThemeMode = 'dark' | 'night' | 'light' | 'green';

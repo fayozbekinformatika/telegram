@@ -16,6 +16,12 @@
       "description": "A single document storing all messages for the telegram clone demo",
       "type": "object",
       "properties": {}
+    },
+    "BansDocument": {
+      "title": "Bans Document",
+      "description": "Map of banned user IDs to ban metadata managed strictly by the admin",
+      "type": "object",
+      "properties": {}
     }
   },
   "firestore": {
@@ -26,6 +32,10 @@
     "/telegram_clone/messages": {
       "schema": { "$ref": "#/entities/MessagesDocument" },
       "description": "Global messages document"
+    },
+    "/telegram_clone/bans": {
+      "schema": { "$ref": "#/entities/BansDocument" },
+      "description": "Global banned users registry (admin write only)"
     }
   }
 }

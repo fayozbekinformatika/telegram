@@ -11,12 +11,29 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == 'fayozchekyusubhonov@gmail.com';
+    }
+
+    function isNotBanned() {
+      return isAdmin()
+        || !exists(/databases/$(database)/documents/telegram_clone/bans)
+        || !(request.auth.uid in get(/databases/$(database)/documents/telegram_clone/bans).data);
+    }
+
+    // Ban list: signed-in users can read to check their own ban state,
+    // only verified admin can ban or unban users.
+    match /telegram_clone/bans {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
     // Telegram Clone rules
     match /telegram_clone/{docId} {
-      // Allow any signed-in user to read and write for the demo.
-      // In a production app, chats and messages should be in subcollections 
-      // with strict role-based access control (ABAC).
-      allow read, write: if isSignedIn();
+      allow read: if isSignedIn() && docId != 'bans';
+      allow write: if isSignedIn() && docId != 'bans' && isNotBanned();
     }
   }
 }

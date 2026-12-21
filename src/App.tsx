@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Bell, HelpCircle, Menu, Pencil, Search, User, Users, X } from 'lucide-react';
+import { Bell, HelpCircle, LogOut, Menu, Pencil, Search, ShieldAlert, User, Users, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider, useToast } from './context/ToastContext';
 import { TelegramProvider, useTelegram } from './context/TelegramContext';
@@ -27,13 +27,15 @@ import { ChatTourOverlay } from './components/Modals/ChatTourOverlay';
 import { MessageRequestsModal } from './components/Modals/MessageRequestsModal';
 import { StoryArchiveModal } from './components/Modals/StoryArchiveModal';
 import { NewFolderModal } from './components/Modals/NewFolderModal';
+import { AdminPanelModal } from './components/Modals/AdminPanelModal';
 import { AppearancePanel } from './components/Sidebar/AppearancePanel';
 import { LoginScreen } from './components/Auth/LoginScreen';
 import { Chat } from './types/telegram';
+import { formatBanDate } from './lib/admin';
 
 const TelegramMainApp: React.FC = () => {
-  const { searchQuery, setSearchQuery, theme, activeChatId, searchInChatMode, setSearchInChatMode, joinChat, chats, stories, setActiveStoryIndex } = useTelegram();
-  const { isAuthenticated, isPasscodeLocked, user } = useAuth();
+  const { searchQuery, setSearchQuery, theme, activeChatId, searchInChatMode, setSearchInChatMode, joinChat, chats, stories, setActiveStoryIndex, currentUserBan } = useTelegram();
+  const { isAuthenticated, isPasscodeLocked, user, logout } = useAuth();
   const { showToast } = useToast();
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -58,6 +60,7 @@ const TelegramMainApp: React.FC = () => {
   const [isCreateStoryOpen, setIsCreateStoryOpen] = useState(false);
   const [isCreatePollOpen, setIsCreatePollOpen] = useState(false);
   const [isMiniAppOpen, setIsMiniAppOpen] = useState(false);
+  const [isAdminPanelOpen, setIsAdminPanelOpen] = useState(false);
   const [newChatType, setNewChatType] = useState<'group' | 'secret' | null>(null);
   const [addMembersTargetChat, setAddMembersTargetChat] = useState<Chat | null>(null);
   const [notifBannerDismissed, setNotifBannerDismissed] = useState<boolean>(() => {
@@ -111,6 +114,41 @@ const TelegramMainApp: React.FC = () => {
 
   if (!isAuthenticated) {
     return <LoginScreen />;
+  }
+
+  if (currentUserBan) {
+    return (
+      <div className="h-[100dvh] w-full flex items-center justify-center bg-[#141314] text-white p-4">
+        <div className="w-full max-w-[400px] rounded-2xl bg-[#191819] border border-white/[0.08] shadow-2xl p-6 text-center">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#c82348]/20 text-[#ff5c7f] flex items-center justify-center mb-4">
+            <ShieldAlert className="w-7 h-7" />
+          </div>
+          <h1 className="text-[19px] font-semibold">Akkaunt bloklangan</h1>
+          <p className="text-[13px] text-[#9c9b9d] mt-1.5">
+            Sizning akkauntingiz administrator tomonidan vaqtincha bloklangan.
+          </p>
+
+          <div className="mt-5 rounded-xl bg-[#252425] border border-white/[0.06] px-4 py-3 text-left space-y-1.5">
+            <div className="text-[11.5px] text-[#8e8d8f]">Sabab</div>
+            <div className="text-[13.5px] text-white font-medium break-words">
+              {currentUserBan.reason}
+            </div>
+            <div className="text-[11px] text-[#7c7b7d] pt-1">
+              {formatBanDate(currentUserBan.bannedAt)}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => logout()}
+            className="mt-5 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#c82348] hover:bg-[#b31e40] text-white text-[13.5px] font-semibold transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            Log out
+          </button>
+        </div>
+      </div>
+    );
   }
 
   // Theme styling mapping
@@ -489,6 +527,7 @@ const TelegramMainApp: React.FC = () => {
         onOpenNewFolder={() => setIsNewFolderOpen(true)}
         onOpenAppearance={() => setIsAppearanceOpen(true)}
         onOpenCalls={() => setIsCallsModalOpen(true)}
+        onOpenAdminPanel={() => setIsAdminPanelOpen(true)}
       />
 
       {/* Story Viewer Modal */}
@@ -560,6 +599,10 @@ const TelegramMainApp: React.FC = () => {
       <NewFolderModal
         isOpen={isNewFolderOpen}
         onClose={() => setIsNewFolderOpen(false)}
+      />
+      <AdminPanelModal
+        isOpen={isAdminPanelOpen}
+        onClose={() => setIsAdminPanelOpen(false)}
       />
       <CallsModal isOpen={isCallsModalOpen} onClose={() => setIsCallsModalOpen(false)} />
 

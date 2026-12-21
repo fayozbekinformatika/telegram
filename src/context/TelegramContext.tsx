@@ -1,11 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
-import { Chat, Message, Story, ChatFolder, ThemeMode, Reaction, Poll, User, ChatType } from '../types/telegram';
+import { Chat, Message, Story, ChatFolder, ThemeMode, Reaction, Poll, User, ChatType, BanRecord } from '../types/telegram';
 import { initialChats, initialMessages, initialStories, initialFolders } from '../data/initialData';
 import { useAuth } from './AuthContext';
 import confetti from 'canvas-confetti';
 import { db, isFirebaseConfigured } from '../lib/firebase';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { deleteField, doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { handleFirestoreError, OperationType } from '../lib/firebase-errors';
+import { getActiveBan, isAdminUser } from '../lib/admin';
 
 interface TelegramContextType {
   chats: Chat[];
@@ -57,6 +58,12 @@ interface TelegramContextType {
   sendInviteToUsers: (chatIdOrChat: string | Chat, targetUsers: User[]) => number;
   setChatTyping: (chatId: string, isTyping: boolean) => void;
   getTypingUsers: (chatId: string, now?: number) => { userId: string; userName: string }[];
+  bannedUsers: Record<string, BanRecord>;
+  isAdmin: boolean;
+  currentUserBan: BanRecord | null;
+  isCurrentUserBanned: boolean;
+  banUser: (target: User, reason?: string) => void;
+  unbanUser: (userId: string) => void;
 }
 
 const REMOVED_CHAT_IDS = new Set([
@@ -153,6 +160,26 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [activeCall, setActiveCall] = useState<{ isVideo: boolean; chatName: string; avatar?: string } | null>(null);
   const [globalUsers, setGlobalUsers] = useState<Record<string, User>>({});
   const [typingByChat, setTypingByChat] = useState<Record<string, Record<string, { userId: string; userName: string; timestamp: number }>>>({});
+  const [bannedUsers, setBannedUsers] = useState<Record<string, BanRecord>>(() => {
+    try {
+      const saved = localStorage.getItem('tg_banned_users');
+      return saved ? (JSON.parse(saved) as Record<string, BanRecord>) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const isAdmin = React.useMemo(() => isAdminUser(user), [user]);
+  const currentUserBan = React.useMemo(() => getActiveBan(user, bannedUsers), [user, bannedUsers]);
+  const isCurrentUserBanned = Boolean(currentUserBan);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('tg_banned_users', JSON.stringify(bannedUsers));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [bannedUsers]);
 
   const isInitiated = useRef(false);
   const lastMessagesStr = useRef("");
@@ -165,10 +192,20 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     let unsubUsers = () => {};
     let unsubSavedMessages = () => {};
     let unsubTyping = () => {};
+    let unsubBans = () => {};
 
     if (user && isFirebaseConfigured() && db) {
+      unsubBans = onSnapshot(doc(db, 'telegram_clone', 'bans'), (docSnap) => {
+        if (docSnap.exists()) {
+          const data = docSnap.data() as Record<string, BanRecord>;
+          setBannedUsers(data || {});
+        } else {
+          setBannedUsers({});
+        }
+      }, () => {});
+
       // Save current user to global users collection
-      setDoc(doc(db, 'telegram_clone', 'users'), { [user.id]: user }, { merge: true }).catch(err => console.error(err));
+      setDoc(doc(db, 'telegram_clone', 'users'), { [user.id]: user }, { merge: true }).catch(() => {});
 
       unsubUsers = onSnapshot(doc(db, 'telegram_clone', 'users'), (docSnap) => {
         if (docSnap.exists()) {
@@ -259,7 +296,7 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setTimeout(() => {
         if (!messagesLoaded) isInitiated.current = true;
       }, 2000);
-      return () => { unsubMessages(); unsubChats(); unsubUsers(); unsubSavedMessages(); unsubTyping(); };
+      return () => { unsubMessages(); unsubChats(); unsubUsers(); unsubSavedMessages(); unsubTyping(); unsubBans(); };
     } else {
       isInitiated.current = true;
       return () => {};
@@ -357,17 +394,17 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Heartbeat
   useEffect(() => {
-    if (user && isFirebaseConfigured() && db) {
+    if (user && !isCurrentUserBanned && isFirebaseConfigured() && db) {
       const sendHeartbeat = () => {
         setDoc(doc(db, 'telegram_clone', 'users'), { 
           [user.id]: { lastSeen: Date.now(), status: 'online' } 
-        }, { merge: true }).catch(err => console.error(err));
+        }, { merge: true }).catch(() => {});
       };
       sendHeartbeat();
       const interval = setInterval(sendHeartbeat, 3000); // Heartbeat every 3 seconds
       return () => clearInterval(interval);
     }
-  }, [user]);
+  }, [user, isCurrentUserBanned]);
 
   useEffect(() => {
     localStorage.setItem('tg_chats', JSON.stringify(chats));
@@ -379,7 +416,7 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     
     // Apply primary color globally
     document.documentElement.style.setProperty('--tg-primary', themeColor);
-    if (user && isFirebaseConfigured() && db && isInitiated.current) {
+    if (user && !isCurrentUserBanned && isFirebaseConfigured() && db && isInitiated.current) {
       const cleanChats = JSON.parse(JSON.stringify(chats));
       const cleanMessages = JSON.parse(JSON.stringify(messages));
       const cleanUser = JSON.parse(JSON.stringify(user));
@@ -410,9 +447,9 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setDoc(doc(db, 'telegram_clone', 'saved_messages_' + user.id), { messages: savedMessagesLocal }).catch(err => console.error(err));
       }
 
-      setDoc(doc(db, 'telegram_clone', 'users'), { [user.id]: cleanUser }, { merge: true }).catch(err => console.error(err));
+      setDoc(doc(db, 'telegram_clone', 'users'), { [user.id]: cleanUser }, { merge: true }).catch(() => {});
     }
-  }, [chats, messages, theme, chatWallpaper, user]);
+  }, [chats, messages, theme, chatWallpaper, user, isCurrentUserBanned]);
 
   const startChatWithUser = (targetUser: User) => {
     const currentUserId = user?.id || 'user_me';
@@ -455,6 +492,7 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const sendMessage = (chatId: string, text: string, mediaType?: Message['mediaType'], mediaUrl?: string, poll?: Poll, replyToId?: string) => {
+    if (isCurrentUserBanned) return;
     const currentUserId = user?.id || 'user_me';
     let targetChat = chats.find(c => c.id === chatId);
 
@@ -957,7 +995,7 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const setChatTyping = (chatId: string, isTyping: boolean) => {
-    if (!chatId || chatId === 'chat_saved') return;
+    if (isCurrentUserBanned || !chatId || chatId === 'chat_saved') return;
     const currentUserId = user?.id || 'user_me';
     const entry = {
       userId: currentUserId,
@@ -996,13 +1034,74 @@ export const TelegramProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
   };
 
+  const banUser = (target: User, reason?: string) => {
+    if (!isAdmin || !user || !target?.id) return;
+    if (target.id === user.id || isAdminUser(target)) return;
+
+    const cleanReason = (reason || '').trim().slice(0, 200) || 'Qoidalarni buzgani uchun';
+    const record: BanRecord = {
+      userId: target.id,
+      name: target.name || target.username || 'User',
+      ...(target.email ? { email: target.email } : {}),
+      ...(target.username ? { username: target.username } : {}),
+      ...(target.avatar ? { avatar: target.avatar } : {}),
+      reason: cleanReason,
+      bannedAt: Date.now(),
+      bannedBy: user.email || user.name || user.id,
+    };
+
+    setBannedUsers((prev) => ({
+      ...prev,
+      [target.id]: record,
+    }));
+
+    if (isFirebaseConfigured() && db) {
+      setDoc(doc(db, 'telegram_clone', 'bans'), { [target.id]: record }, { merge: true }).catch((err) => {
+        console.error('Failed to persist ban:', err);
+      });
+    }
+  };
+
+  const unbanUser = (userId: string) => {
+    if (!isAdmin || !userId) return;
+
+    const targetRecord = bannedUsers[userId];
+    const targetEmail = targetRecord?.email?.trim().toLowerCase();
+    const keysToRemove = new Set<string>([userId]);
+
+    if (targetEmail) {
+      (Object.entries(bannedUsers) as [string, BanRecord][]).forEach(([key, rec]) => {
+        if (rec?.email && rec.email.trim().toLowerCase() === targetEmail) {
+          keysToRemove.add(key);
+        }
+      });
+    }
+
+    setBannedUsers((prev) => {
+      const next = { ...prev };
+      keysToRemove.forEach((k) => delete next[k]);
+      return next;
+    });
+
+    if (isFirebaseConfigured() && db) {
+      const patch: Record<string, ReturnType<typeof deleteField>> = {};
+      keysToRemove.forEach((k) => {
+        patch[k] = deleteField();
+      });
+      setDoc(doc(db, 'telegram_clone', 'bans'), patch, { merge: true }).catch((err) => {
+        console.error('Failed to remove ban:', err);
+      });
+    }
+  };
+
   return (
     <TelegramContext.Provider value={{
       chats, activeChatId, setActiveChatId, messages, sendMessage, addReaction, votePoll, deleteMessage, editMessage, pinMessage, markChatAsRead, createNewChat, updateChat, clearHistory, leaveChat, joinChat, toggleMute,
       folders, activeFolderId, setActiveFolderId, createFolder, deleteFolder, searchQuery, setSearchQuery, searchInChatMode, setSearchInChatMode,
       stories, addStory, activeStoryIndex, setActiveStoryIndex, theme, setTheme, themeColor, setThemeColor, autoNightMode, setAutoNightMode, chatWallpaper, setChatWallpaper, fontSize, setFontSize,
       activeCall, startCall, endCall, rewriteMessageWithAI, globalUsers, startChatWithUser, sendInviteToUsers,
-      setChatTyping, getTypingUsers
+      setChatTyping, getTypingUsers,
+      bannedUsers, isAdmin, currentUserBan, isCurrentUserBanned, banUser, unbanUser
     }}>
       {children}
     </TelegramContext.Provider>

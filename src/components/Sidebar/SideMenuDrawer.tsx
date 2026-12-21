@@ -11,6 +11,7 @@ import {
   Bell,
   PictureInPicture2,
   Maximize2,
+  ShieldAlert,
 } from 'lucide-react';
 import { useTelegram } from '../../context/TelegramContext';
 import { useToast } from '../../context/ToastContext';
@@ -27,6 +28,7 @@ interface SideMenuDrawerProps {
   onOpenNewFolder?: () => void;
   onOpenAppearance?: () => void;
   onOpenCalls: () => void;
+  onOpenAdminPanel?: () => void;
 }
 
 export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
@@ -39,8 +41,9 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
   onOpenStoryArchive,
   onOpenNewFolder,
   onOpenAppearance,
+  onOpenAdminPanel,
 }) => {
-  const { theme, setActiveChatId } = useTelegram();
+  const { theme, setActiveChatId, isAdmin } = useTelegram();
   const { showToast } = useToast();
   const isLight = theme === 'light';
 
@@ -189,6 +192,27 @@ export const SideMenuDrawer: React.FC<SideMenuDrawerProps> = ({
         </button>
 
         <div className={dividerClass} />
+
+        {isAdmin && onOpenAdminPanel && (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenAdminPanel();
+              }}
+              className={`w-full flex items-center gap-3 px-3.5 py-2 text-[13px] rounded-lg transition-colors cursor-pointer ${
+                isLight
+                  ? 'hover:bg-rose-50 text-rose-600'
+                  : 'hover:bg-[#c82348]/15 text-[#ff6b8b]'
+              }`}
+            >
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+              <span className="flex-1 text-left font-medium">Admin panel</span>
+            </button>
+            <div className={dividerClass} />
+          </>
+        )}
 
         <button
           type="button"
